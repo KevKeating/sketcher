@@ -29,14 +29,15 @@ BOOST_AUTO_TEST_CASE(database_change_subscriptions)
     int notifications = 0;
     int second_notifications = 0;
     {
-        auto connection = db.subscribeToChanges([&]() {
+        auto connection = db.subscribeToChanges([&](const MonomerDatabase*) {
             ++notifications;
             // Readers can query the completed update from a callback.
             BOOST_CHECK_EQUAL(db.getMonomerDefinitions(false), "[]");
         });
         {
             auto second =
-                db.subscribeToChanges([&]() { ++second_notifications; });
+                db.subscribeToChanges(
+                    [&](const MonomerDatabase*) { ++second_notifications; });
             // Insertion delegates to load when no custom database exists.
             db.insertMonomersFromJson("[]");
             BOOST_CHECK_EQUAL(notifications, 1);
@@ -61,6 +62,75 @@ BOOST_AUTO_TEST_CASE(database_change_subscriptions)
     }
     db.resetMonomerDefinitions();
     BOOST_CHECK_EQUAL(notifications, 6);
+}
+
+BOOST_AUTO_TEST_CASE(database_change_snapshots)
+{
+    auto& db = MonomerDatabase::instance();
+    db.resetMonomerDefinitions();
+    const auto core_a = db.getMonomerSmiles("A", ChainType::PEPTIDE);
+    constexpr std::string_view override_a = R"JSON([{
+        "symbol": "A", "polymer_type": "PEPTIDE", "natural_analog": "A",
+        "smiles": "NNNN", "name": "snapshot test A",
+        "monomer_type": "Backbone", "author": "test"
+    }])JSON";
+    // A different ID with the same SMILES removes the previous custom row.
+    constexpr std::string_view replace_a = R"JSON([{
+        "symbol": "snapshot_test", "polymer_type": "PEPTIDE",
+        "natural_analog": "A", "smiles": "NNNN", "name": "snapshot test B",
+        "monomer_type": "Backbone", "author": "test"
+    }])JSON";
+
+    std::string expected_old;
+    opt_string_t expected_a;
+    bool expect_snapshot = true;
+    int notifications = 0;
+    auto check_snapshot = [&](const MonomerDatabase* old_database) {
+        ++notifications;
+        if (!expect_snapshot) {
+            BOOST_CHECK(old_database == nullptr);
+            return;
+        }
+        BOOST_REQUIRE(old_database != nullptr);
+        BOOST_CHECK(old_database != &db);
+        BOOST_CHECK_EQUAL(old_database->getMonomerDefinitions(), expected_old);
+        BOOST_CHECK(old_database->getMonomerSmiles("A", ChainType::PEPTIDE) ==
+                    expected_a);
+    };
+    auto first = db.subscribeToChanges(check_snapshot);
+    auto second = db.subscribeToChanges(check_snapshot);
+    auto update = [&](auto operation) {
+        expected_old = db.getMonomerDefinitions();
+        expected_a = db.getMonomerSmiles("A", ChainType::PEPTIDE);
+        auto before = notifications;
+        operation();
+        BOOST_CHECK_EQUAL(notifications, before + 2);
+    };
+
+    // Even the first insertion can hide a core definition.
+    update([&]() { db.insertMonomersFromJson(override_a); });
+    BOOST_CHECK(db.getMonomerSmiles("A", ChainType::PEPTIDE) != core_a);
+    update([&]() { db.insertMonomersFromJson(replace_a); });
+    BOOST_CHECK(db.getMonomerSmiles("A", ChainType::PEPTIDE) == core_a);
+    update([&]() { db.loadMonomersFromJson(override_a); });
+    update([&]() { db.canonicalizeSmilesFields(true); });
+    update([&]() {
+        db.loadMonomersFromSQLiteFile(
+            LocalMonomerDbFixture::test_custom_monomer_db);
+    });
+    // Reload the same file, then overwrite it while its connection is live.
+    // Merely retaining that connection would not preserve the old contents.
+    update([&]() {
+        db.loadMonomersFromSQLiteFile(
+            LocalMonomerDbFixture::test_custom_monomer_db);
+    });
+    update([&]() { db.loadMonomersFromJson(replace_a); });
+    update([&]() { db.loadMonomersFromSql("DELETE FROM monomer_definitions;"); });
+    update([&]() { db.loadMonomersFromJson(override_a); });
+    update([&]() { db.resetMonomerDefinitions(); });
+    BOOST_CHECK(db.getMonomerSmiles("A", ChainType::PEPTIDE) == core_a);
+    expect_snapshot = false;
+    update([&]() { db.resetMonomerDefinitions(); });
 }
 
 BOOST_DATA_TEST_CASE(Check_Core_Monomers_Are_Canonical,
@@ -286,7 +356,8 @@ BOOST_AUTO_TEST_CASE(TestUpdateCustomDB)
     BOOST_REQUIRE_EQUAL(res.second.size(), 0);
 
     int notifications = 0;
-    auto connection = monomer_db.subscribeToChanges([&]() { ++notifications; });
+    auto connection = monomer_db.subscribeToChanges(
+        [&](const MonomerDatabase*) { ++notifications; });
     monomer_db.loadMonomersFromSQLiteFile(
         LocalMonomerDbFixture::test_custom_monomer_db);
     BOOST_CHECK_EQUAL(notifications, 1);
