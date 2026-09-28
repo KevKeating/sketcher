@@ -35,9 +35,8 @@ BOOST_AUTO_TEST_CASE(database_change_subscriptions)
             BOOST_CHECK_EQUAL(db.getMonomerDefinitions(false), "[]");
         });
         {
-            auto second =
-                db.subscribeToChanges(
-                    [&](const MonomerDatabase*) { ++second_notifications; });
+            auto second = db.subscribeToChanges(
+                [&](const MonomerDatabase*) { ++second_notifications; });
             // Insertion delegates to load when no custom database exists.
             db.insertMonomersFromJson("[]");
             BOOST_CHECK_EQUAL(notifications, 1);
@@ -113,6 +112,14 @@ BOOST_AUTO_TEST_CASE(database_change_snapshots)
     update([&]() { db.insertMonomersFromJson(replace_a); });
     BOOST_CHECK(db.getMonomerSmiles("A", ChainType::PEPTIDE) == core_a);
     update([&]() { db.loadMonomersFromJson(override_a); });
+    // Destroying a snapshot for a failed replacement must not close the
+    // shared handles still owned by the live database.
+    const auto before_failure = db.getMonomerDefinitions();
+    const auto notifications_before_failure = notifications;
+    BOOST_CHECK_THROW(db.loadMonomersFromJson("invalid JSON"), std::exception);
+    BOOST_CHECK_THROW(db.loadMonomersFromSql("invalid SQL"), std::exception);
+    BOOST_CHECK_EQUAL(db.getMonomerDefinitions(), before_failure);
+    BOOST_CHECK_EQUAL(notifications, notifications_before_failure);
     update([&]() { db.canonicalizeSmilesFields(true); });
     update([&]() {
         db.loadMonomersFromSQLiteFile(
@@ -125,8 +132,19 @@ BOOST_AUTO_TEST_CASE(database_change_snapshots)
             LocalMonomerDbFixture::test_custom_monomer_db);
     });
     update([&]() { db.loadMonomersFromJson(replace_a); });
-    update([&]() { db.loadMonomersFromSql("DELETE FROM monomer_definitions;"); });
+    update([&]() {
+        db.loadMonomersFromSQLiteFile(
+            LocalMonomerDbFixture::test_custom_monomer_db);
+    });
+    update(
+        [&]() { db.loadMonomersFromSql("DELETE FROM monomer_definitions;"); });
     update([&]() { db.loadMonomersFromJson(override_a); });
+    update([&]() {
+        db.loadMonomersFromSQLiteFile(
+            LocalMonomerDbFixture::test_custom_monomer_db);
+    });
+    // Reset can retain even a file-backed database because it doesn't write
+    // to the file. Core queries must still work after that snapshot is freed.
     update([&]() { db.resetMonomerDefinitions(); });
     BOOST_CHECK(db.getMonomerSmiles("A", ChainType::PEPTIDE) == core_a);
     expect_snapshot = false;

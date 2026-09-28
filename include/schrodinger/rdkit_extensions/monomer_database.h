@@ -213,14 +213,20 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // just any db -- we require the proper schema!
     MonomerDatabase();
 
-    // Adopt independently owned SQLite handles without loading defaults or
-    // consulting the environment. Used only for callback-scoped snapshots.
-    MonomerDatabase(sqlite3* core_db, sqlite3* custom_db);
+    using database_ptr_t = std::shared_ptr<sqlite3>;
+
+    // Share ownership without loading defaults or consulting the environment.
+    // Used only for callback-scoped snapshots.
+    MonomerDatabase(database_ptr_t core_db, database_ptr_t custom_db);
     [[nodiscard]] std::unique_ptr<MonomerDatabase> createSnapshot() const;
+    // Replacement leaves the core unchanged. Retain custom data too unless
+    // the operation may write to its backing file before notification.
+    [[nodiscard]] std::unique_ptr<MonomerDatabase>
+    createReplacementSnapshot(bool may_modify_custom_file) const;
 
     // swaps the SQLite DB we use to read the custom monomers
     // from. The instance will take ownership of the DB and close
-    // the current DB instance if there's one.
+    // the current DB instance once any snapshot has finished using it.
     void swap_custom_monomers_db(sqlite3* db);
 
     // Checks whether the db has the schema that is required
@@ -235,8 +241,8 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
 
     boost::signals2::signal<void(const MonomerDatabase*)> m_database_changed;
 
-    sqlite3* m_core_monomers_db = nullptr;
-    sqlite3* m_custom_monomers_db = nullptr;
+    database_ptr_t m_core_monomers_db;
+    database_ptr_t m_custom_monomers_db;
 
     // Cache for enumerated core SMILES to monomer symbol and chain type.
     mutable std::optional<enumerated_core_smiles_map_t>

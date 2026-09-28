@@ -126,7 +126,7 @@ void copy_database(sqlite3* source, sqlite3* destination)
         }
     }
     throw std::runtime_error(fmt::format("Error copying monomer DB: {}.",
-                                          sqlite3_errmsg(destination)));
+                                         sqlite3_errmsg(destination)));
 }
 
 managed_db_t clone_database(sqlite3* source)
@@ -688,7 +688,8 @@ bool MonomerInfo::areRequiredFieldsPopulated() const
 
 void MonomerDatabase::loadMonomersFromSql(std::string_view sql)
 {
-    auto old_database = createSnapshot();
+    auto old_database =
+        createReplacementSnapshot(getMonomerDbPath().has_value());
     managed_db_t db = create_empty_monomer_db();
 
     execute_sql_on(db.get(), sql);
@@ -715,7 +716,8 @@ void MonomerDatabase::loadMonomersFromSql(std::string_view sql)
 std::pair<std::vector<std::string>, std::vector<std::string>>
 MonomerDatabase::loadMonomersFromJson(std::string_view json)
 {
-    auto old_database = createSnapshot();
+    auto old_database =
+        createReplacementSnapshot(getMonomerDbPath().has_value());
     managed_db_t db = create_empty_monomer_db();
 
     auto result = insert_monomers_from_json(db.get(), json);
@@ -738,7 +740,7 @@ MonomerDatabase::insertMonomersFromJson(std::string_view json)
         result = loadMonomersFromJson(json);
     } else {
         auto old_database = createSnapshot();
-        result = insert_monomers_from_json(m_custom_monomers_db, json);
+        result = insert_monomers_from_json(m_custom_monomers_db.get(), json);
         onDatabaseChanged(old_database.get());
     }
     return result;
@@ -749,7 +751,7 @@ void MonomerDatabase::loadMonomersFromSQLiteFile(
 {
     // The file may be the currently active custom database. Preserve its
     // contents before migration or canonicalization can modify it.
-    auto old_database = createSnapshot();
+    auto old_database = createReplacementSnapshot(true);
     static constexpr std::string_view err_msg_template{
         "Problem opening database: '{}'"};
     sqlite3* _db = nullptr;
@@ -795,7 +797,7 @@ boost::signals2::scoped_connection MonomerDatabase::subscribeToChanges(
 }
 
 MonomerDatabase::MonomerDatabase() :
-    m_core_monomers_db{create_default_monomers_db().release()}
+    m_core_monomers_db{create_default_monomers_db()}
 {
     if (auto path = getMonomerDbPath(); path.has_value()) {
         try {
@@ -808,41 +810,46 @@ MonomerDatabase::MonomerDatabase() :
     }
 }
 
-MonomerDatabase::~MonomerDatabase()
-{
-    swap_custom_monomers_db(nullptr);
-    if (m_core_monomers_db) {
-        sqlite3_close_v2(m_core_monomers_db);
-    }
-}
+MonomerDatabase::~MonomerDatabase() = default;
 
-MonomerDatabase::MonomerDatabase(sqlite3* core_db, sqlite3* custom_db) :
-    m_core_monomers_db(core_db), m_custom_monomers_db(custom_db)
+MonomerDatabase::MonomerDatabase(database_ptr_t core_db,
+                                 database_ptr_t custom_db) :
+    m_core_monomers_db(std::move(core_db)),
+    m_custom_monomers_db(std::move(custom_db))
 {
 }
 
 std::unique_ptr<MonomerDatabase> MonomerDatabase::createSnapshot() const
 {
-    auto core = clone_database(m_core_monomers_db);
-    auto custom = clone_database(m_custom_monomers_db);
-    auto snapshot = std::unique_ptr<MonomerDatabase>(
-        new MonomerDatabase(core.get(), custom.get()));
-    core.release();
-    custom.release();
-    return snapshot;
+    return std::unique_ptr<MonomerDatabase>(
+        new MonomerDatabase(clone_database(m_core_monomers_db.get()),
+                            clone_database(m_custom_monomers_db.get())));
+}
+
+std::unique_ptr<MonomerDatabase>
+MonomerDatabase::createReplacementSnapshot(bool may_modify_custom_file) const
+{
+    auto custom = m_custom_monomers_db;
+    if (may_modify_custom_file && custom != nullptr) {
+        const auto* filename = sqlite3_db_filename(custom.get(), "main");
+        // Conservatively copy any file-backed custom database: a new loader
+        // may reference the same file through another path or overwrite it.
+        if (filename != nullptr && filename[0] != '\0') {
+            custom = clone_database(custom.get());
+        }
+    }
+    return std::unique_ptr<MonomerDatabase>(
+        new MonomerDatabase(m_core_monomers_db, std::move(custom)));
 }
 
 void MonomerDatabase::swap_custom_monomers_db(sqlite3* db)
 {
-    std::swap(db, m_custom_monomers_db);
-    if (db != nullptr) {
-        sqlite3_close_v2(db);
-    }
+    m_custom_monomers_db = database_ptr_t(db, &sqlite3_close_v2);
 }
 
 std::vector<std::string> MonomerDatabase::check_db(sqlite3* db) const
 {
-    auto ref_columns = get_table_fields(m_core_monomers_db);
+    auto ref_columns = get_table_fields(m_core_monomers_db.get());
 
     auto db_columns = get_table_fields(db);
     std::vector<std::string> missing_fields;
@@ -878,15 +885,16 @@ void MonomerDatabase::dumpToFile(sqlite3* db,
 
 void MonomerDatabase::resetMonomerDefinitions()
 {
-    auto old_database =
-        m_custom_monomers_db != nullptr ? createSnapshot() : nullptr;
+    auto old_database = m_custom_monomers_db != nullptr
+                            ? createReplacementSnapshot(false)
+                            : nullptr;
     swap_custom_monomers_db(nullptr);
     onDatabaseChanged(old_database.get());
 }
 
 std::vector<std::string> MonomerDatabase::getDbFields() const
 {
-    return get_table_fields(m_core_monomers_db);
+    return get_table_fields(m_core_monomers_db.get());
 }
 
 opt_string_t MonomerDatabase::getMonomerSmiles(const std::string& monomer_id,
@@ -898,8 +906,8 @@ opt_string_t MonomerDatabase::getMonomerSmiles(const std::string& monomer_id,
         return std::make_optional(_sqlite3_column_cstring(stmt, 0));
     };
 
-    return get_info_from_database(m_custom_monomers_db, m_core_monomers_db, sql,
-                                  smiles_getter);
+    return get_info_from_database(m_custom_monomers_db.get(),
+                                  m_core_monomers_db.get(), sql, smiles_getter);
 }
 
 opt_string_t MonomerDatabase::getNaturalAnalog(const std::string& monomer_id,
@@ -911,8 +919,8 @@ opt_string_t MonomerDatabase::getNaturalAnalog(const std::string& monomer_id,
         return std::make_optional(_sqlite3_column_cstring(stmt, 0));
     };
 
-    return get_info_from_database(m_custom_monomers_db, m_core_monomers_db, sql,
-                                  analog_getter);
+    return get_info_from_database(m_custom_monomers_db.get(),
+                                  m_core_monomers_db.get(), sql, analog_getter);
 }
 
 [[nodiscard]] MonomerDatabase::helm_info_t
@@ -936,8 +944,9 @@ MonomerDatabase::getHelmInfo(const std::string& pdb_code) const
         return std::make_optional(helm_info);
     };
 
-    return get_info_from_database(m_custom_monomers_db, m_core_monomers_db,
-                                  get_sql_command(), helm_info_getter);
+    return get_info_from_database(m_custom_monomers_db.get(),
+                                  m_core_monomers_db.get(), get_sql_command(),
+                                  helm_info_getter);
 }
 
 [[nodiscard]] opt_string_t
@@ -953,7 +962,8 @@ MonomerDatabase::getPdbCode(const std::string& monomer_id,
         return std::make_optional(_sqlite3_column_cstring(stmt, 0));
     };
 
-    return get_info_from_database(m_custom_monomers_db, m_core_monomers_db, sql,
+    return get_info_from_database(m_custom_monomers_db.get(),
+                                  m_core_monomers_db.get(), sql,
                                   pdb_code_getter);
 }
 
@@ -972,8 +982,9 @@ MonomerDatabase::getMonomerDefinitions(bool include_core) const
     boost::json::array monomers;
 
     sqlite3_stmt* stmt = nullptr;
-    for (sqlite3* db : {include_core == true ? m_core_monomers_db : nullptr,
-                        m_custom_monomers_db}) {
+    for (sqlite3* db :
+         {include_core == true ? m_core_monomers_db.get() : nullptr,
+          m_custom_monomers_db.get()}) {
         if (db != nullptr &&
             sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, NULL) == SQLITE_OK) {
             managed_stmt_t statement(stmt, &sqlite3_finalize);
@@ -1013,8 +1024,9 @@ MonomerInfo MonomerDatabase::getMonomerInfo(const std::string& monomer_id,
         return m;
     };
 
-    if (auto ret = get_info_from_database(
-            m_custom_monomers_db, m_core_monomers_db, sql, monomer_info_getter);
+    if (auto ret = get_info_from_database(m_custom_monomers_db.get(),
+                                          m_core_monomers_db.get(), sql,
+                                          monomer_info_getter);
         ret.has_value()) {
         return *ret;
     }
@@ -1031,8 +1043,9 @@ MonomerInfo MonomerDatabase::getMonomerInfo(const std::string& monomer_id,
 void MonomerDatabase::canonicalizeSmilesFields(bool include_core)
 {
     auto old_database = createSnapshot();
-    for (sqlite3* db : {include_core == true ? m_core_monomers_db : nullptr,
-                        m_custom_monomers_db}) {
+    for (sqlite3* db :
+         {include_core == true ? m_core_monomers_db.get() : nullptr,
+          m_custom_monomers_db.get()}) {
         if (db != nullptr) {
             canonicalize_db(db);
         }
@@ -1049,7 +1062,7 @@ MonomerDatabase::getAllSMILES() const
 
     all_smiles_t ret;
 
-    for (sqlite3* db : {m_core_monomers_db, m_custom_monomers_db}) {
+    for (sqlite3* db : {m_core_monomers_db.get(), m_custom_monomers_db.get()}) {
         if (db == nullptr) {
             continue;
         }
@@ -1285,7 +1298,7 @@ MonomerDatabase::getMonomersByNaturalAnalog(ChainType polymer_type) const
     std::unordered_map<std::string, std::vector<MonomerInfo>> result;
 
     sqlite3_stmt* stmt = nullptr;
-    for (sqlite3* db : {m_core_monomers_db, m_custom_monomers_db}) {
+    for (sqlite3* db : {m_core_monomers_db.get(), m_custom_monomers_db.get()}) {
         if (db == nullptr ||
             sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, NULL) != SQLITE_OK) {
             continue;
