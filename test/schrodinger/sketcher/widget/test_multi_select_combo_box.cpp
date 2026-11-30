@@ -7,6 +7,7 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QCheckBox>
 #include <QFontMetrics>
 #include <QGuiApplication>
 #include <QImage>
@@ -631,6 +632,98 @@ BOOST_AUTO_TEST_CASE(dropdown_spacing_matches_item_background)
     BOOST_TEST(color_at(x, last_rect.bottom() + 1) == item_color);
     BOOST_TEST(color_at(first_rect.left() - 1, first_rect.top()) == item_color);
     BOOST_TEST(color_at(viewport_width - 1, first_rect.top()) == item_color);
+}
+
+/**
+ * The horizontal layout of an unchecked checkbox and the text to its right, in
+ * device pixels
+ */
+struct CheckboxLayout {
+    // The space between the left edge of the image and the checkbox
+    int left_margin = -1;
+    int width = -1;
+    // The space between the checkbox and its text
+    int text_gap = -1;
+};
+
+/**
+ * Measure the leftmost unchecked checkbox in the given rows of a Fusion-style
+ * image, and the text to its right. The checkbox's outline is darker than both
+ * the background and the checkbox's interior, and the text is darker still.
+ */
+static CheckboxLayout measure_checkbox(const QImage& image, int top, int bottom)
+{
+    const int OUTLINE_GRAY_THRESHOLD = 215;
+    const int TEXT_GRAY_THRESHOLD = 128;
+    const int center_y = (top + bottom) / 2;
+    auto is_outline = [&](int x) {
+        return qGray(image.pixel(x, center_y)) < OUTLINE_GRAY_THRESHOLD;
+    };
+    auto is_text_column = [&](int x) {
+        for (int y = top; y <= bottom; ++y) {
+            if (qGray(image.pixel(x, y)) < TEXT_GRAY_THRESHOLD) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const int width = image.width();
+    int x = 0;
+    auto skip_while = [&x, width](auto predicate, bool value) {
+        while (x < width && predicate(x) == value) {
+            ++x;
+        }
+    };
+    skip_while(is_outline, false);
+    const int left = x;
+    skip_while(is_outline, true);
+    skip_while(is_outline, false); // the interior
+    skip_while(is_outline, true);
+    const int right = x - 1;
+    skip_while(is_text_column, false);
+    CheckboxLayout layout;
+    if (x < width) {
+        layout.left_margin = left;
+        layout.width = right - left + 1;
+        layout.text_gap = x - right - 1;
+    }
+    return layout;
+}
+
+/**
+ * With a style that draws the dropdown like a menu, such as Fusion (which the
+ * WASM build uses), the dropdown's checkboxes are the same size as a
+ * QCheckBox's, and are no further from the left edge of the dropdown than from
+ * their text
+ */
+BOOST_AUTO_TEST_CASE(dropdown_checkbox_layout)
+{
+    // Declared before the widgets so that the style outlives them
+    std::unique_ptr<QStyle> fusion_style(QStyleFactory::create("Fusion"));
+    BOOST_REQUIRE(fusion_style != nullptr);
+    QCheckBox check_box("Nucleic acid");
+    check_box.setStyle(fusion_style.get());
+    check_box.adjustSize();
+    const auto check_box_image = check_box.grab().toImage();
+    const auto expected =
+        measure_checkbox(check_box_image, 0, check_box_image.height() - 1);
+    BOOST_REQUIRE(expected.width > 0);
+
+    ComboFixture fixture;
+    auto& combo = fixture.combo;
+    combo.setStyle(fusion_style.get());
+    combo.showPopup();
+    auto* view = combo.view();
+    BOOST_REQUIRE(view->isVisible());
+    const auto image = view->viewport()->grab().toImage();
+    const qreal ratio = view->viewport()->devicePixelRatioF();
+    // The second item is unchecked
+    const auto rect = view->visualRect(combo.model()->index(1, 0));
+    const auto layout = measure_checkbox(image, qRound(rect.top() * ratio),
+                                         qRound(rect.bottom() * ratio));
+    BOOST_TEST(layout.width == expected.width);
+    BOOST_TEST(layout.text_gap > 0);
+    BOOST_TEST(layout.left_margin <= layout.text_gap);
 }
 
 } // namespace sketcher

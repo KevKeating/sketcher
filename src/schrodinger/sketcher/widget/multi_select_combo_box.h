@@ -160,11 +160,11 @@ class SKETCHER_API MultiSelectComboBox : public QComboBox
     void highlightCurrentItem();
 
     /**
-     * Fill the dropdown's empty space, including the spacing around each
-     * item, with the same color as the items' background. Styles that draw
-     * the dropdown like a menu, such as Fusion, fill each item with the menu's
-     * window color instead of the view's base color, so without this the
-     * spacing would show up as stripes of the base color.
+     * Fill the dropdown, including the spacing around each item, with the
+     * menu's window color if the style draws the dropdown like a menu, such
+     * as Fusion, or with the view's base color otherwise. The items have no
+     * background of their own, since they're drawn like items in a list view
+     * rather than like menu items.
      */
     void updateDropdownBackground();
 

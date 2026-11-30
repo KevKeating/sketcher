@@ -15,6 +15,7 @@
 #include <QStandardItemModel>
 #include <QStringList>
 #include <QStyle>
+#include <QStyledItemDelegate>
 #include <QStyleHints>
 #include <QStyleOptionComboBox>
 #include <QStylePainter>
@@ -58,6 +59,30 @@ static bool has_no_modifiers(const QKeyEvent* event)
     return (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
 }
 
+namespace
+{
+
+/**
+ * Draw each item in the dropdown like an item in a list view, with a standard
+ * checkbox indicator, but without a focus rectangle, since the dropdown
+ * highlights the item that keyboard input applies to by selecting it
+ */
+class DropdownItemDelegate : public QStyledItemDelegate
+{
+  public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option,
+               const QModelIndex& index) const override
+    {
+        auto option_without_focus = option;
+        option_without_focus.state &= ~QStyle::State_HasFocus;
+        QStyledItemDelegate::paint(painter, option_without_focus, index);
+    }
+};
+
+} // namespace
+
 MultiSelectComboBox::MultiSelectComboBox(QWidget* parent) : QComboBox(parent)
 {
     m_model = new QStandardItemModel(this);
@@ -78,6 +103,14 @@ MultiSelectComboBox::MultiSelectComboBox(QWidget* parent) : QComboBox(parent)
     // itself in response to it.
     view()->installEventFilter(this);
     view()->viewport()->installEventFilter(this);
+    // Draw each item with a standard checkbox indicator, the same size as a
+    // QCheckBox's, regardless of the style. Styles that draw the dropdown like
+    // a menu, such as Fusion (which the WASM build uses), otherwise draw each
+    // item as a menu item, whose checkbox grows with the item's height and is
+    // inset by the menu's check column margins. With other styles, QComboBox's
+    // default delegate is also a QStyledItemDelegate. QComboBox only replaces
+    // its own default delegates when the style changes, so it keeps this one.
+    setItemDelegate(new DropdownItemDelegate(view()));
     // The item checkboxes fill most of each item's height, so space out the
     // items to keep the checkboxes away from each other and from the edges of
     // the dropdown. QComboBox accounts for the spacing when it sizes the
@@ -327,13 +360,11 @@ void MultiSelectComboBox::updateDropdownBackground()
     initStyleOption(&option);
     auto* viewport = view()->viewport();
     if (!style()->styleHint(QStyle::SH_ComboBox_Popup, &option, this)) {
-        // The items have no background of their own, so the view's base color
-        // already shows behind them
         viewport->setBackgroundRole(QPalette::Base);
         return;
     }
     // Use the same palette that Qt's menu-style item delegate
-    // (QComboMenuDelegate) uses to fill each item
+    // (QComboMenuDelegate) would use to fill each item
     const auto item_palette =
         view()->palette().resolve(QApplication::palette("QMenu"));
     auto viewport_palette = viewport->palette();
