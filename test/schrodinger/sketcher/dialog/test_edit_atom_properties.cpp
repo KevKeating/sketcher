@@ -3,6 +3,10 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QValidator>
+
 #include "../test_common.h"
 #include "schrodinger/sketcher/dialog/edit_atom_properties.h"
 #include "schrodinger/sketcher/ui/ui_edit_atom_properties.h"
@@ -28,9 +32,31 @@ class TestDialog : public EditAtomPropertiesDialog
 {
   public:
     using EditAtomPropertiesDialog::EditAtomPropertiesDialog;
-    using EditAtomPropertiesDialog::getDialogSettings;
+    using EditAtomPropertiesDialog::m_view_model;
     using EditAtomPropertiesDialog::ui;
+
+    std::shared_ptr<AbstractAtomProperties> getDialogSettings() const
+    {
+        return m_view_model->getProperties();
+    }
 };
+
+/**
+ * Select the item with the given enum value in the combo box
+ */
+template <typename T>
+static void set_combo_enum(QComboBox* const combo, const T value)
+{
+    set_combo_box_data(combo, static_cast<int>(value));
+}
+
+/**
+ * @return the enum value of the currently selected item in the combo box
+ */
+template <typename T> static T get_combo_enum(const QComboBox* const combo)
+{
+    return static_cast<T>(combo->currentData().toInt());
+}
 
 /**
  * Make sure that loading a non-query atom into the dialog updates the widgets
@@ -68,22 +94,20 @@ BOOST_AUTO_TEST_CASE(test_load_query)
                dialog.ui->edit_query_page);
     BOOST_TEST(dialog.ui->edit_query_tab_wdg->currentWidget() ==
                dialog.ui->general_tab);
-    BOOST_TEST(dialog.ui->query_type_combo->currentData().value<QueryType>() ==
+    BOOST_TEST(get_combo_enum<QueryType>(dialog.ui->query_type_combo) ==
                QueryType::SPECIFIC_ELEMENT);
     BOOST_TEST(dialog.ui->query_element_le->text() == "N");
     BOOST_TEST(dialog.ui->query_isotope_sb->optionalValue() == std::nullopt);
     BOOST_TEST(dialog.ui->query_charge_sb->optionalValue() == 2);
     BOOST_TEST(dialog.ui->query_unpaired_sb->optionalValue() == std::nullopt);
     BOOST_TEST(dialog.ui->query_unpaired_sb->optionalValue() == std::nullopt);
-    BOOST_TEST(
-        dialog.ui->aromaticity_combo->currentData().value<QueryAromaticity>() ==
-        QueryAromaticity::AROMATIC);
-    BOOST_TEST(dialog.ui->ring_count_combo->currentData().value<QueryCount>() ==
+    BOOST_TEST(get_combo_enum<QueryAromaticity>(dialog.ui->aromaticity_combo) ==
+               QueryAromaticity::AROMATIC);
+    BOOST_TEST(get_combo_enum<QueryCount>(dialog.ui->ring_count_combo) ==
                QueryCount::EXACTLY);
     BOOST_TEST(dialog.ui->ring_count_sb->value() == 3);
-    BOOST_TEST(
-        dialog.ui->ring_bond_count_combo->currentData().value<QueryCount>() ==
-        QueryCount::ANY);
+    BOOST_TEST(get_combo_enum<QueryCount>(dialog.ui->ring_bond_count_combo) ==
+               QueryCount::ANY);
 }
 
 /**
@@ -114,12 +138,11 @@ BOOST_AUTO_TEST_CASE(test_getDialogSettings)
     BOOST_TEST(atom_props->charge == 2);
 
     dialog.ui->set_as_query_rb->click();
-    set_combo_box_data(dialog.ui->query_type_combo,
-                       QueryType::SPECIFIC_ELEMENT);
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::SPECIFIC_ELEMENT);
     dialog.ui->query_element_le->setText("N");
     dialog.ui->query_charge_sb->setOptionalValue(1);
     dialog.ui->query_unpaired_sb->setOptionalValue(2);
-    set_combo_box_data(dialog.ui->ring_count_combo, QueryCount::EXACTLY);
+    set_combo_enum(dialog.ui->ring_count_combo, QueryCount::EXACTLY);
     dialog.ui->ring_count_sb->setValue(3);
     props = dialog.getDialogSettings();
     BOOST_TEST(props->isQuery());
@@ -134,7 +157,7 @@ BOOST_AUTO_TEST_CASE(test_getDialogSettings)
     // make sure that getDialogSettings ignores disabled widgets even if they
     // have a value in them - switching to "Allowed List" will disable the
     // "Unpaired electrons" spin box
-    set_combo_box_data(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
     props = dialog.getDialogSettings();
     BOOST_TEST(props->isQuery());
     query_props = static_cast<AtomQueryProperties*>(props.get());
@@ -148,10 +171,10 @@ BOOST_AUTO_TEST_CASE(test_getDialogSettings)
     // make sure that getDialog settings ignores hidden widgets, such as the
     // ring (bond) count spin box when the ring (bond) count combo box is set to
     // any or positive
-    set_combo_box_data(dialog.ui->ring_bond_count_combo, QueryCount::EXACTLY);
+    set_combo_enum(dialog.ui->ring_bond_count_combo, QueryCount::EXACTLY);
     dialog.ui->ring_bond_count_sb->setValue(2);
-    set_combo_box_data(dialog.ui->ring_bond_count_combo, QueryCount::ANY);
-    set_combo_box_data(dialog.ui->ring_count_combo, QueryCount::POSITIVE);
+    set_combo_enum(dialog.ui->ring_bond_count_combo, QueryCount::ANY);
+    set_combo_enum(dialog.ui->ring_count_combo, QueryCount::POSITIVE);
     props = dialog.getDialogSettings();
     BOOST_TEST(props->isQuery());
     query_props = static_cast<AtomQueryProperties*>(props.get());
@@ -183,8 +206,8 @@ BOOST_AUTO_TEST_CASE(test_getDialogSettings_enhanced_stereo)
     BOOST_TEST(atom_props->enhanced_stereo ==
                EnhancedStereo(RDKit::StereoGroupType::STEREO_AND, 1));
 
-    set_combo_box_data(dialog.ui->atom_stereo_combo,
-                       RDKit::StereoGroupType::STEREO_OR);
+    set_combo_enum(dialog.ui->atom_stereo_combo,
+                   RDKit::StereoGroupType::STEREO_OR);
     dialog.ui->atom_stereo_sb->setValue(3);
     props = dialog.getDialogSettings();
     BOOST_TEST(!props->isQuery());
@@ -193,8 +216,8 @@ BOOST_AUTO_TEST_CASE(test_getDialogSettings_enhanced_stereo)
     BOOST_TEST(atom_props->enhanced_stereo ==
                EnhancedStereo(RDKit::StereoGroupType::STEREO_OR, 3));
 
-    set_combo_box_data(dialog.ui->atom_stereo_combo,
-                       RDKit::StereoGroupType::STEREO_ABSOLUTE);
+    set_combo_enum(dialog.ui->atom_stereo_combo,
+                   RDKit::StereoGroupType::STEREO_ABSOLUTE);
     props = dialog.getDialogSettings();
     BOOST_TEST(!props->isQuery());
     atom_props = static_cast<AtomProperties*>(props.get());
@@ -219,7 +242,7 @@ BOOST_AUTO_TEST_CASE(test_transferring_settings)
     dialog.ui->atom_charge_sb->setValue(2);
 
     dialog.ui->set_as_query_rb->click();
-    BOOST_TEST(dialog.ui->query_type_combo->currentData().value<QueryType>() ==
+    BOOST_TEST(get_combo_enum<QueryType>(dialog.ui->query_type_combo) ==
                QueryType::SPECIFIC_ELEMENT);
     BOOST_TEST(dialog.ui->query_element_le->text() == "C");
     BOOST_TEST(dialog.ui->query_charge_sb->optionalValue() == 2);
@@ -231,8 +254,8 @@ BOOST_AUTO_TEST_CASE(test_transferring_settings)
     dialog.ui->atom_element_le->setText("N");
 
     dialog.ui->set_as_query_rb->click();
-    set_combo_box_data(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
-    BOOST_TEST(dialog.ui->query_type_combo->currentData().value<QueryType>() ==
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
+    BOOST_TEST(get_combo_enum<QueryType>(dialog.ui->query_type_combo) ==
                QueryType::ALLOWED_LIST);
     BOOST_TEST(dialog.ui->element_list_le->text() == "N");
     dialog.ui->element_list_le->setText("Mg, P, K");
@@ -258,24 +281,141 @@ BOOST_AUTO_TEST_CASE(test_transferring_settings)
 
     // check that transferring settings between the query element list and the
     // query specific element works
-    set_combo_box_data(dialog.ui->query_type_combo,
-                       QueryType::SPECIFIC_ELEMENT);
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::SPECIFIC_ELEMENT);
     BOOST_TEST(dialog.ui->query_element_le->text() == "O");
     dialog.ui->query_element_le->setText("C");
-    set_combo_box_data(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
     BOOST_TEST(dialog.ui->element_list_le->text() == "C");
     dialog.ui->element_list_le->setText("F, Cl, Br");
-    set_combo_box_data(dialog.ui->query_type_combo,
-                       QueryType::SPECIFIC_ELEMENT);
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::SPECIFIC_ELEMENT);
     BOOST_TEST(dialog.ui->query_element_le->text() == "F");
-    set_combo_box_data(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
     BOOST_TEST(dialog.ui->element_list_le->text() == "F, Cl, Br");
-    set_combo_box_data(dialog.ui->query_type_combo,
-                       QueryType::SPECIFIC_ELEMENT);
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::SPECIFIC_ELEMENT);
     BOOST_TEST(dialog.ui->query_element_le->text() == "F");
     dialog.ui->query_element_le->setText("Ne");
-    set_combo_box_data(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
     BOOST_TEST(dialog.ui->element_list_le->text() == "Ne");
+}
+
+/**
+ * Make sure that the enabled, visible, and tooltip states from the ViewModel
+ * are applied to the widgets
+ */
+BOOST_AUTO_TEST_CASE(test_widget_states)
+{
+    auto undo_stack = QUndoStack();
+    auto mol_model = MolModel(&undo_stack);
+    import_mol_text(&mol_model, "C");
+    auto* atom = mol_model.getMol()->getAtomWithIdx(0);
+    auto dialog = TestDialog(atom, &mol_model);
+    auto* ok_btn = dialog.ui->buttonBox->button(QDialogButtonBox::Ok);
+    auto* reset_btn = dialog.ui->buttonBox->button(QDialogButtonBox::Reset);
+
+    // nothing has changed yet
+    BOOST_TEST(!ok_btn->isEnabled());
+    BOOST_TEST(!reset_btn->isEnabled());
+    BOOST_TEST(ok_btn->toolTip() == "No settings have been changed.");
+
+    dialog.ui->atom_element_le->setText("Qz");
+    BOOST_TEST(!ok_btn->isEnabled());
+    BOOST_TEST(reset_btn->isEnabled());
+    BOOST_TEST(ok_btn->toolTip() == "Qz is not a valid element.");
+
+    dialog.ui->atom_element_le->setText("N");
+    BOOST_TEST(ok_btn->isEnabled());
+    BOOST_TEST(reset_btn->isEnabled());
+    BOOST_TEST(ok_btn->toolTip().isEmpty());
+
+    // the enhanced stereo widgets are disabled since the atom doesn't have
+    // enhanced stereo
+    BOOST_TEST(!dialog.ui->atom_stereo_combo->isEnabled());
+    BOOST_TEST(!dialog.ui->atom_stereo_lbl->isEnabled());
+    BOOST_TEST(dialog.ui->atom_stereo_sb->isHidden());
+
+    dialog.ui->set_as_query_rb->click();
+    BOOST_TEST(dialog.ui->atom_query_stacked_wdg->currentWidget() ==
+               dialog.ui->edit_query_page);
+    BOOST_TEST(dialog.ui->query_type_stacked_widget->currentWidget() ==
+               dialog.ui->query_element_page);
+    BOOST_TEST(dialog.ui->query_isotope_sb->isEnabled());
+    BOOST_TEST(!dialog.ui->query_periodic_table_btn->isHidden());
+    BOOST_TEST(dialog.ui->total_h_sb->isHidden());
+
+    set_combo_enum(dialog.ui->total_h_combo, QueryCount::EXACTLY);
+    BOOST_TEST(!dialog.ui->total_h_sb->isHidden());
+
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::SMARTS);
+    BOOST_TEST(dialog.ui->query_type_stacked_widget->currentWidget() ==
+               dialog.ui->smarts_query_page);
+    BOOST_TEST(!dialog.ui->query_isotope_sb->isEnabled());
+    BOOST_TEST(!dialog.ui->query_isotope_lbl->isEnabled());
+    BOOST_TEST(dialog.ui->query_periodic_table_btn->isHidden());
+    auto advanced_idx =
+        dialog.ui->edit_query_tab_wdg->indexOf(dialog.ui->advanced_tab);
+    BOOST_TEST(!dialog.ui->edit_query_tab_wdg->isTabEnabled(advanced_idx));
+    BOOST_TEST(!ok_btn->isEnabled());
+    BOOST_TEST(ok_btn->toolTip() == "Missing SMARTS query.");
+
+    dialog.ui->smarts_query_le->setText("[#6]");
+    BOOST_TEST(ok_btn->isEnabled());
+
+    // resetting should restore the original atom
+    reset_btn->click();
+    BOOST_TEST(dialog.ui->set_as_atom_rb->isChecked());
+    BOOST_TEST(dialog.ui->atom_query_stacked_wdg->currentWidget() ==
+               dialog.ui->edit_atom_page);
+    BOOST_TEST(dialog.ui->atom_element_le->text() == "C");
+    BOOST_TEST(dialog.ui->smarts_query_le->text().isEmpty());
+    BOOST_TEST(!ok_btn->isEnabled());
+}
+
+/**
+ * Make sure that the element line edits use the ViewModel's validation
+ */
+BOOST_AUTO_TEST_CASE(test_element_validators)
+{
+    auto undo_stack = QUndoStack();
+    auto mol_model = MolModel(&undo_stack);
+    import_mol_text(&mol_model, "C");
+    auto* atom = mol_model.getMol()->getAtomWithIdx(0);
+    auto dialog = TestDialog(atom, &mol_model);
+    auto validate = [](QLineEdit* line_edit, QString text) {
+        int pos = 0;
+        return line_edit->validator()->validate(text, pos);
+    };
+    BOOST_TEST(validate(dialog.ui->atom_element_le, "Br") ==
+               QValidator::Acceptable);
+    BOOST_TEST(validate(dialog.ui->atom_element_le, "Qz") ==
+               QValidator::Intermediate);
+    BOOST_TEST(validate(dialog.ui->atom_element_le, "C, N") ==
+               QValidator::Invalid);
+    BOOST_TEST(validate(dialog.ui->element_list_le, "C, N") ==
+               QValidator::Acceptable);
+    BOOST_TEST(validate(dialog.ui->element_list_le, "C1") ==
+               QValidator::Invalid);
+    BOOST_TEST(validate(dialog.ui->smarts_query_le, "[C;R1]") ==
+               QValidator::Acceptable);
+}
+
+/**
+ * Make sure that switchToAllowedList switches to the query page with the
+ * allowed list query type, transferring the atom element to the list
+ */
+BOOST_AUTO_TEST_CASE(test_switchToAllowedList)
+{
+    auto undo_stack = QUndoStack();
+    auto mol_model = MolModel(&undo_stack);
+    import_mol_text(&mol_model, "N");
+    auto* atom = mol_model.getMol()->getAtomWithIdx(0);
+    auto dialog = TestDialog(atom, &mol_model);
+    dialog.switchToAllowedList();
+    BOOST_TEST(dialog.ui->set_as_query_rb->isChecked());
+    BOOST_TEST(get_combo_enum<QueryType>(dialog.ui->query_type_combo) ==
+               QueryType::ALLOWED_LIST);
+    BOOST_TEST(dialog.ui->query_type_stacked_widget->currentWidget() ==
+               dialog.ui->element_list_page);
+    BOOST_TEST(dialog.ui->element_list_le->text() == "N");
 }
 
 } // namespace sketcher
