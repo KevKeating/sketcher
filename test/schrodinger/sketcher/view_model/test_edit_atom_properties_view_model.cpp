@@ -9,7 +9,6 @@
 #include "schrodinger/sketcher/view_model/edit_atom_properties_view_model.h"
 
 BOOST_TEST_DONT_PRINT_LOG_VALUE(std::optional<int>)
-BOOST_TEST_DONT_PRINT_LOG_VALUE(std::optional<std::string>)
 BOOST_TEST_DONT_PRINT_LOG_VALUE(std::optional<unsigned int>)
 BOOST_TEST_DONT_PRINT_LOG_VALUE(std::nullopt_t)
 BOOST_TEST_DONT_PRINT_LOG_VALUE(std::vector<schrodinger::sketcher::Element>)
@@ -556,6 +555,30 @@ BOOST_AUTO_TEST_CASE(test_setValue_coercion)
     BOOST_CHECK_THROW(
         view_model.setValue(Field::OK_BUTTON, std::optional<int>(1)),
         std::invalid_argument);
+}
+
+/**
+ * Make sure that tooltips are defined by the ViewModel, including shared
+ * tooltips and per-choice tooltips
+ */
+BOOST_AUTO_TEST_CASE(test_tooltips)
+{
+    auto view_model = create_view_model(carbon());
+    BOOST_TEST(view_model.getField(Field::ATOM_ISOTOPE).tooltip ==
+               "Isotope number");
+    BOOST_TEST(view_model.getField(Field::QUERY_ISOTOPE).tooltip ==
+               "Isotope number");
+    BOOST_TEST(view_model.getField(Field::ATOM_PERIODIC_TABLE_BUTTON).tooltip ==
+               "Periodic table");
+    BOOST_TEST(view_model.getField(Field::RING_COUNT_TYPE).tooltip ==
+               view_model.getField(Field::RING_COUNT_EXACT_VALUE).tooltip);
+    BOOST_TEST(view_model.getField(Field::SMARTS_QUERY).tooltip.empty());
+
+    auto& set_as_choices = view_model.getField(Field::SET_AS).choices;
+    BOOST_TEST(set_as_choices.size() == 2);
+    BOOST_TEST(set_as_choices[0].tooltip == "Set General properties only");
+    BOOST_TEST(set_as_choices[1].tooltip ==
+               "Set General and/or Advanced properties (used for searching)");
 }
 
 } // namespace sketcher

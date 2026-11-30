@@ -418,5 +418,35 @@ BOOST_AUTO_TEST_CASE(test_switchToAllowedList)
     BOOST_TEST(dialog.ui->element_list_le->text() == "N");
 }
 
+/**
+ * Make sure that the ViewModel's tooltips are applied to the widgets, their
+ * labels, and the individual radio buttons
+ */
+BOOST_AUTO_TEST_CASE(test_tooltips)
+{
+    auto undo_stack = QUndoStack();
+    auto mol_model = MolModel(&undo_stack);
+    import_mol_text(&mol_model, "C");
+    auto* atom = mol_model.getMol()->getAtomWithIdx(0);
+    auto dialog = TestDialog(atom, &mol_model);
+    BOOST_TEST(dialog.ui->atom_isotope_lbl->toolTip() == "Isotope number");
+    BOOST_TEST(dialog.ui->atom_isotope_sb->toolTip() == "Isotope number");
+    BOOST_TEST(dialog.ui->query_charge_lbl->toolTip() == "Formal charge");
+    BOOST_TEST(dialog.ui->query_charge_sb->toolTip() == "Formal charge");
+    BOOST_TEST(dialog.ui->element_lbl->toolTip() == "Chemical symbol");
+    BOOST_TEST(dialog.ui->atom_periodic_table_btn->toolTip() ==
+               "Periodic table");
+    BOOST_TEST(dialog.ui->query_periodic_table_btn->toolTip() ==
+               "Periodic table");
+    BOOST_TEST(dialog.ui->set_as_atom_rb->toolTip() ==
+               "Set General properties only");
+    BOOST_TEST(dialog.ui->set_as_query_rb->toolTip() ==
+               "Set General and/or Advanced properties (used for searching)");
+    BOOST_TEST(dialog.ui->ring_count_lbl->toolTip() ==
+               dialog.ui->ring_count_sb->toolTip());
+    BOOST_TEST(!dialog.ui->ring_count_combo->toolTip().isEmpty());
+    BOOST_TEST(dialog.ui->smarts_query_le->toolTip().isEmpty());
+}
+
 } // namespace sketcher
 } // namespace schrodinger

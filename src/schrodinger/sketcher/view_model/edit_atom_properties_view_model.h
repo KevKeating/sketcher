@@ -30,12 +30,13 @@ enum class EditAtomPropertiesField {
     SET_AS,
 
     // fields on the "Set as: Atom" page
-    ATOM_ELEMENT,            // std::string
-    ATOM_ISOTOPE,            // std::optional<int>
-    ATOM_CHARGE,             // int
-    ATOM_UNPAIRED_ELECTRONS, // int
-    ATOM_STEREO_TYPE,        // int, RDKit::StereoGroupType choices
-    ATOM_STEREO_GROUP_ID,    // int
+    ATOM_ELEMENT,               // std::string
+    ATOM_PERIODIC_TABLE_BUTTON, // no value
+    ATOM_ISOTOPE,               // std::optional<int>
+    ATOM_CHARGE,                // int
+    ATOM_UNPAIRED_ELECTRONS,    // int
+    ATOM_STEREO_TYPE,           // int, RDKit::StereoGroupType choices
+    ATOM_STEREO_GROUP_ID,       // int
 
     // fields on the "Set as: Query" page
     QUERY_TYPE,                  // int, QueryType choices

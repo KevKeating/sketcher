@@ -17,17 +17,6 @@ namespace sketcher
 
 using Field = EditAtomPropertiesField;
 
-// Tooltips that apply to more than one widget. Other tooltips are set in the
-// ui file
-const QString ISOTOPE_TOOLTIP = "Isotope number";
-const QString CHARGE_TOOLTIP = "Formal charge";
-const QString UNPAIRED_TOOLTIP =
-    "Number of unpaired electrons - defines the radical "
-    "character of the system";
-const QString STEREO_TOOLTIP =
-    "Chiral center label for enhanced stereochemistry - ABS (absolute) is the "
-    "default; AND / OR require a group identifier";
-
 /**
  * @return the int value used by the ViewModel for the given enum value
  */
@@ -47,17 +36,6 @@ EditAtomPropertiesDialog::EditAtomPropertiesDialog(const RDKit::Atom* atom,
     setupDialogUI(*ui);
     m_view_model = std::make_unique<EditAtomPropertiesViewModel>(
         read_properties_from_atom(m_atom));
-
-    // set the tooltips that would have to be duplicated if we set them in the
-    // ui file
-    ui->atom_isotope_lbl->setToolTip(ISOTOPE_TOOLTIP);
-    ui->query_isotope_lbl->setToolTip(ISOTOPE_TOOLTIP);
-    ui->atom_charge_lbl->setToolTip(CHARGE_TOOLTIP);
-    ui->query_charge_lbl->setToolTip(CHARGE_TOOLTIP);
-    ui->atom_unpaired_lbl->setToolTip(UNPAIRED_TOOLTIP);
-    ui->query_unpaired_lbl->setToolTip(UNPAIRED_TOOLTIP);
-    ui->atom_stereo_lbl->setToolTip(STEREO_TOOLTIP);
-    ui->query_stereo_lbl->setToolTip(STEREO_TOOLTIP);
 
     setUpPeriodicTableButtons();
     changeAllLineEditClearButtonIcons();
@@ -83,7 +61,9 @@ void EditAtomPropertiesDialog::bindWidgets()
                               {val(AtomOrQuery::QUERY), ui->edit_query_page}});
 
     // the "Set as: Atom" page
-    binder.bind(Field::ATOM_ELEMENT, ui->atom_element_le);
+    binder.bind(Field::ATOM_ELEMENT, ui->atom_element_le, ui->element_lbl);
+    binder.bindWidgetState(Field::ATOM_PERIODIC_TABLE_BUTTON,
+                           ui->atom_periodic_table_btn);
     binder.bind(Field::ATOM_ISOTOPE, ui->atom_isotope_sb, ui->atom_isotope_lbl);
     binder.bind(Field::ATOM_CHARGE, ui->atom_charge_sb, ui->atom_charge_lbl);
     binder.bind(Field::ATOM_UNPAIRED_ELECTRONS, ui->atom_unpaired_sb,

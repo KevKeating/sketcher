@@ -30,6 +30,28 @@ const int MAX_RGROUP = 99;
 
 const std::string NO_CHANGES_TOOLTIP = "No settings have been changed.";
 
+const std::string SET_AS_ATOM_TOOLTIP = "Set General properties only";
+const std::string SET_AS_QUERY_TOOLTIP =
+    "Set General and/or Advanced properties (used for searching)";
+const std::string ELEMENT_TOOLTIP = "Chemical symbol";
+const std::string PERIODIC_TABLE_TOOLTIP = "Periodic table";
+const std::string ISOTOPE_TOOLTIP = "Isotope number";
+const std::string CHARGE_TOOLTIP = "Formal charge";
+const std::string UNPAIRED_TOOLTIP =
+    "Number of unpaired electrons - defines the radical character of the "
+    "system";
+const std::string STEREO_TOOLTIP =
+    "Chiral center label for enhanced stereochemistry - ABS (absolute) is the "
+    "default; AND / OR require a group identifier";
+const std::string QUERY_TYPE_TOOLTIP =
+    "Category of query - determines behavior and available options";
+const std::string RGROUP_TOOLTIP = "R-Group index";
+const std::string AROMATICITY_TOOLTIP =
+    "Whether this atom must (a) or must not (A) be part of an aromatic ring";
+const std::string RING_COUNT_TOOLTIP =
+    "Number of SSSR rings that have this atom as a member";
+const std::string RING_BOND_COUNT_TOOLTIP = "Number of ring bonds to this atom";
+
 const std::vector<Field> ADVANCED_FIELDS = {
     Field::TOTAL_H_TYPE,         Field::TOTAL_H_EXACT_VALUE,
     Field::NUM_CONNECTIONS,      Field::AROMATICITY,
@@ -54,14 +76,15 @@ const std::vector<std::pair<Field, Field>> COUNT_FIELDS = {
 /**
  * @return a choice for the given enum value
  */
-template <typename T> static Choice choice(const T value, std::string label)
+template <typename T>
+static Choice choice(const T value, std::string label, std::string tooltip = {})
 {
-    return {static_cast<int>(value), std::move(label)};
+    return {static_cast<int>(value), std::move(label), std::move(tooltip)};
 }
 
 const std::vector<Choice> SET_AS_CHOICES = {
-    choice(AtomOrQuery::ATOM, "Atom"),
-    choice(AtomOrQuery::QUERY, "Query"),
+    choice(AtomOrQuery::ATOM, "Atom", SET_AS_ATOM_TOOLTIP),
+    choice(AtomOrQuery::QUERY, "Query", SET_AS_QUERY_TOOLTIP),
 };
 
 const std::vector<Choice> STEREO_CHOICES = {
@@ -107,35 +130,39 @@ const std::vector<Choice> ANY_EXACTLY_CHOICES = {
     choice(QueryCount::EXACTLY, "exactly"),
 };
 
-static FieldState text_field()
+static FieldState text_field(const std::string& tooltip = {})
 {
-    return {.value = std::string()};
+    return {.value = std::string(), .tooltip = tooltip};
 }
 
-static FieldState int_field(const int minimum, const int maximum)
+static FieldState int_field(const int minimum, const int maximum,
+                            const std::string& tooltip = {})
 {
-    return {.value = minimum, .minimum = minimum, .maximum = maximum};
+    return {.value = minimum,
+            .minimum = minimum,
+            .maximum = maximum,
+            .tooltip = tooltip};
 }
 
-static FieldState optional_int_field(const int minimum, const int maximum)
+static FieldState optional_int_field(const int minimum, const int maximum,
+                                     const std::string& tooltip = {})
+{
+    return {.value = std::optional<int>(),
+            .minimum = minimum,
+            .maximum = maximum,
+            .tooltip = tooltip};
+}
+
+static FieldState choice_field(const std::vector<Choice>& choices,
+                               const std::string& tooltip = {})
 {
     return {
-        .value = std::optional<int>(), .minimum = minimum, .maximum = maximum};
+        .value = choices.front().value, .choices = choices, .tooltip = tooltip};
 }
 
-static FieldState choice_field(const std::vector<Choice>& choices)
+static FieldState no_value_field(const std::string& tooltip = {})
 {
-    return {.value = choices.front().value, .choices = choices};
-}
-
-static FieldState no_value_field()
-{
-    return {.value = std::monostate()};
-}
-
-static FieldState button_field()
-{
-    return {.value = std::monostate(), .tooltip = std::string()};
+    return {.value = std::monostate(), .tooltip = tooltip};
 }
 
 static std::optional<int> to_optional_int(const std::optional<unsigned int> val)
@@ -321,28 +348,38 @@ EditAtomPropertiesViewModel::EditAtomPropertiesViewModel(
     const auto max_stereo_group_id = static_cast<int>(MAX_STEREO_GROUP_ID);
     addField(Field::SET_AS, choice_field(SET_AS_CHOICES));
 
-    addField(Field::ATOM_ELEMENT, text_field());
-    addField(Field::ATOM_ISOTOPE, optional_int_field(0, MAX_ISOTOPE_VALUE));
+    addField(Field::ATOM_ELEMENT, text_field(ELEMENT_TOOLTIP));
+    addField(Field::ATOM_PERIODIC_TABLE_BUTTON,
+             no_value_field(PERIODIC_TABLE_TOOLTIP));
+    addField(Field::ATOM_ISOTOPE,
+             optional_int_field(0, MAX_ISOTOPE_VALUE, ISOTOPE_TOOLTIP));
     addField(Field::ATOM_CHARGE,
-             int_field(-ATOM_CHARGE_LIMIT, ATOM_CHARGE_LIMIT));
+             int_field(-ATOM_CHARGE_LIMIT, ATOM_CHARGE_LIMIT, CHARGE_TOOLTIP));
     addField(Field::ATOM_UNPAIRED_ELECTRONS,
-             int_field(MIN_UNPAIRED_E, MAX_UNPAIRED_E));
-    addField(Field::ATOM_STEREO_TYPE, choice_field(STEREO_CHOICES));
+             int_field(MIN_UNPAIRED_E, MAX_UNPAIRED_E, UNPAIRED_TOOLTIP));
+    addField(Field::ATOM_STEREO_TYPE,
+             choice_field(STEREO_CHOICES, STEREO_TOOLTIP));
     addField(Field::ATOM_STEREO_GROUP_ID, int_field(1, max_stereo_group_id));
 
-    addField(Field::QUERY_TYPE, choice_field(QUERY_TYPE_CHOICES));
+    addField(Field::QUERY_TYPE,
+             choice_field(QUERY_TYPE_CHOICES, QUERY_TYPE_TOOLTIP));
     addField(Field::ELEMENT_LIST, text_field());
     addField(Field::WILDCARD, choice_field(WILDCARD_CHOICES));
     addField(Field::QUERY_ELEMENT, text_field());
-    addField(Field::RGROUP, int_field(0, MAX_RGROUP));
+    addField(Field::RGROUP, int_field(0, MAX_RGROUP, RGROUP_TOOLTIP));
     addField(Field::SMARTS_QUERY, text_field());
-    addField(Field::QUERY_PERIODIC_TABLE_BUTTON, no_value_field());
-    addField(Field::QUERY_ISOTOPE, optional_int_field(0, MAX_ISOTOPE_VALUE));
+    addField(Field::QUERY_PERIODIC_TABLE_BUTTON,
+             no_value_field(PERIODIC_TABLE_TOOLTIP));
+    addField(Field::QUERY_ISOTOPE,
+             optional_int_field(0, MAX_ISOTOPE_VALUE, ISOTOPE_TOOLTIP));
     addField(Field::QUERY_CHARGE,
-             optional_int_field(-ATOM_CHARGE_LIMIT, ATOM_CHARGE_LIMIT));
-    addField(Field::QUERY_UNPAIRED_ELECTRONS,
-             optional_int_field(MIN_UNPAIRED_E, MAX_UNPAIRED_E));
-    addField(Field::QUERY_STEREO_TYPE, choice_field(STEREO_CHOICES));
+             optional_int_field(-ATOM_CHARGE_LIMIT, ATOM_CHARGE_LIMIT,
+                                CHARGE_TOOLTIP));
+    addField(
+        Field::QUERY_UNPAIRED_ELECTRONS,
+        optional_int_field(MIN_UNPAIRED_E, MAX_UNPAIRED_E, UNPAIRED_TOOLTIP));
+    addField(Field::QUERY_STEREO_TYPE,
+             choice_field(STEREO_CHOICES, STEREO_TOOLTIP));
     addField(Field::QUERY_STEREO_GROUP_ID, int_field(1, max_stereo_group_id));
 
     addField(Field::ADVANCED_TAB, no_value_field());
@@ -350,18 +387,22 @@ EditAtomPropertiesViewModel::EditAtomPropertiesViewModel(
     addField(Field::TOTAL_H_EXACT_VALUE, int_field(0, MAX_QUERY_TOTAL_H));
     addField(Field::NUM_CONNECTIONS,
              optional_int_field(0, MAX_QUERY_NUM_CONNECTIONS));
-    addField(Field::AROMATICITY, choice_field(AROMATICITY_CHOICES));
+    addField(Field::AROMATICITY,
+             choice_field(AROMATICITY_CHOICES, AROMATICITY_TOOLTIP));
     addField(Field::RING_COUNT_TYPE,
-             choice_field(ANY_POSITIVE_EXACTLY_CHOICES));
-    addField(Field::RING_COUNT_EXACT_VALUE, int_field(0, MAX_QUERY_RING_COUNT));
-    addField(Field::RING_BOND_COUNT_TYPE, choice_field(ANY_EXACTLY_CHOICES));
+             choice_field(ANY_POSITIVE_EXACTLY_CHOICES, RING_COUNT_TOOLTIP));
+    addField(Field::RING_COUNT_EXACT_VALUE,
+             int_field(0, MAX_QUERY_RING_COUNT, RING_COUNT_TOOLTIP));
+    addField(Field::RING_BOND_COUNT_TYPE,
+             choice_field(ANY_EXACTLY_CHOICES, RING_BOND_COUNT_TOOLTIP));
     addField(Field::RING_BOND_COUNT_EXACT_VALUE,
-             int_field(0, MAX_QUERY_RING_BOND_COUNT));
+             int_field(0, MAX_QUERY_RING_BOND_COUNT, RING_BOND_COUNT_TOOLTIP));
     addField(Field::SMALLEST_RING_SIZE,
              optional_int_field(0, MAX_QUERY_SMALLEST_RING_SIZE));
 
-    addField(Field::OK_BUTTON, button_field());
-    addField(Field::RESET_BUTTON, button_field());
+    // the button tooltips are set in updateButtonsEnabled
+    addField(Field::OK_BUTTON, no_value_field());
+    addField(Field::RESET_BUTTON, no_value_field());
 
     reset();
 }

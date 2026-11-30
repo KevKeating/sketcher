@@ -69,9 +69,9 @@ class CallbackValidator : public QValidator
  *     field
  *   - for input widgets, passes user edits to the ViewModel's setValue method
  *
- * All binders update the enabled and visible state of the widget, as well as
- * the tooltip if the ViewModel specifies one. If a label is given, the label's
- * enabled state will match the widget's.
+ * All binders update the enabled state, visible state, and tooltip of the
+ * widget. If a label is given, the label's enabled state and tooltip will match
+ * the widget's.
  *
  * Widgets are updated with their signals blocked, so updates from the
  * ViewModel are never echoed back to the ViewModel. All connections are broken
@@ -173,7 +173,7 @@ template <typename TField> class ViewModelBinder
 
     /**
      * Bind a combo box to an int field with choices. The combo box will be
-     * populated using the field's choices.
+     * populated using the field's choices, including any per-choice tooltips.
      */
     void bind(const TField field, QComboBox* const combo,
               QLabel* const label = nullptr)
@@ -186,6 +186,12 @@ template <typename TField> class ViewModelBinder
                 for (const auto& choice : state.choices) {
                     combo->addItem(QString::fromStdString(choice.label),
                                    choice.value);
+                    if (!choice.tooltip.empty()) {
+                        combo->setItemData(
+                            combo->count() - 1,
+                            QString::fromStdString(choice.tooltip),
+                            Qt::ToolTipRole);
+                    }
                 }
             }
             combo->setCurrentIndex(combo->findData(std::get<int>(state.value)));
@@ -203,7 +209,8 @@ template <typename TField> class ViewModelBinder
     /**
      * Bind a group of radio buttons to an int field with choices. The ID of
      * each button in the group must be set to the value of the corresponding
-     * choice.
+     * choice. Each button's tooltip will be set to its choice's tooltip, or to
+     * the field's tooltip if the choice doesn't have one.
      */
     void bind(const TField field, QButtonGroup* const group)
     {
@@ -211,6 +218,13 @@ template <typename TField> class ViewModelBinder
             for (auto* button : group->buttons()) {
                 QSignalBlocker blocker(button);
                 apply_widget_state(button, state, nullptr);
+                auto id = group->id(button);
+                for (const auto& choice : state.choices) {
+                    if (choice.value == id && !choice.tooltip.empty()) {
+                        button->setToolTip(
+                            QString::fromStdString(choice.tooltip));
+                    }
+                }
             }
             auto* button = group->button(std::get<int>(state.value));
             if (button != nullptr && !button->isChecked()) {
@@ -254,10 +268,8 @@ template <typename TField> class ViewModelBinder
             tab->setEnabled(state.enabled);
             tab_widget->setTabEnabled(index, state.enabled);
             tab_widget->setTabVisible(index, state.visible);
-            if (state.tooltip.has_value()) {
-                tab_widget->setTabToolTip(
-                    index, QString::fromStdString(*state.tooltip));
-            }
+            tab_widget->setTabToolTip(index,
+                                      QString::fromStdString(state.tooltip));
         });
     }
 
@@ -317,11 +329,11 @@ template <typename TField> class ViewModelBinder
         if (widget->isHidden() == state.visible) {
             widget->setVisible(state.visible);
         }
-        if (state.tooltip.has_value()) {
-            widget->setToolTip(QString::fromStdString(*state.tooltip));
-        }
+        auto tooltip = QString::fromStdString(state.tooltip);
+        widget->setToolTip(tooltip);
         if (label != nullptr) {
             label->setEnabled(state.enabled);
+            label->setToolTip(tooltip);
         }
     }
 
@@ -336,7 +348,9 @@ template <typename TField> class ViewModelBinder
         }
         for (int i = 0; i < combo->count(); ++i) {
             if (combo->itemData(i).toInt() != choices[i].value ||
-                combo->itemText(i).toStdString() != choices[i].label) {
+                combo->itemText(i).toStdString() != choices[i].label ||
+                combo->itemData(i, Qt::ToolTipRole).toString().toStdString() !=
+                    choices[i].tooltip) {
                 return false;
             }
         }

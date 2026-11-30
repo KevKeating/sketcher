@@ -35,6 +35,10 @@ using FieldValue =
 struct Choice {
     int value;
     std::string label;
+    // the tooltip for this choice specifically. If this is empty, views should
+    // use the field's tooltip instead (e.g. for a radio button) or show no
+    // tooltip (e.g. for a combo box item).
+    std::string tooltip = {};
 
     bool operator==(const Choice& other) const = default;
 };
@@ -65,10 +69,11 @@ struct FieldState {
     // the allowed values for int fields that the user picks from a list. If
     // this is empty, any value between minimum and maximum is allowed.
     std::vector<Choice> choices;
-    // The tooltip for the field. std::nullopt means that the ViewModel doesn't
-    // control the tooltip, so the view is free to set its own (e.g. in a .ui
-    // file).
-    std::optional<std::string> tooltip;
+    // The tooltip for the field, which views should show for both the field's
+    // widget and its label. An empty string means no tooltip. Views should not
+    // set their own tooltips (e.g. in a .ui file) so that tooltips can be
+    // shared between views.
+    std::string tooltip;
 
     bool operator==(const FieldState& other) const = default;
 };
