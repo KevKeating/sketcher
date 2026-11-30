@@ -8,6 +8,7 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QFontMetrics>
+#include <QGuiApplication>
 #include <QImage>
 #include <QMouseEvent>
 #include <QScrollBar>
@@ -16,6 +17,7 @@
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QStyleFactory>
+#include <QStyleHints>
 #include <QStyleOptionComboBox>
 #include <QTest>
 
@@ -231,6 +233,79 @@ BOOST_AUTO_TEST_CASE(click_toggles)
     model->item(2)->setEnabled(false);
     fixture.clickItem(2);
     BOOST_TEST(!combo.isItemChecked(2));
+    BOOST_TEST(view->isVisible());
+}
+
+/**
+ * Pressing on the combo box, dragging into the dropdown and releasing over an
+ * item toggles that item and keeps the dropdown open. The release that ends a
+ * quick click on the combo box doesn't toggle the item that the dropdown
+ * opened under the cursor, unless the button was held for longer than the
+ * double-click interval.
+ */
+BOOST_AUTO_TEST_CASE(press_drag_release_toggles)
+{
+    ComboFixture fixture;
+    auto& combo = fixture.combo;
+    auto* view = combo.view();
+    auto* viewport = view->viewport();
+    const QPointF press_pos = combo.rect().center();
+    const auto press_global_pos = combo.mapToGlobal(press_pos);
+    auto center = [&](int row) {
+        return QPointF(view->visualRect(combo.model()->index(row, 0)).center());
+    };
+    auto press_combo = [&]() {
+        QMouseEvent press(QEvent::MouseButtonPress, press_pos, press_global_pos,
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&combo, &press);
+        BOOST_REQUIRE(view->isVisible());
+    };
+    // Release the button over the given row of the dropdown. The global
+    // position is given separately so that the test can simulate a dropdown
+    // that opened with the row under the cursor, as some styles do.
+    auto release_over = [&](int row, const QPointF& global_pos) {
+        QMouseEvent release(QEvent::MouseButtonRelease, center(row), global_pos,
+                            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(viewport, &release);
+    };
+
+    press_combo();
+    release_over(2, viewport->mapToGlobal(center(2)));
+    BOOST_TEST(fixture.getCheckStates() ==
+                   (std::vector<bool>{false, false, true}),
+               boost::test_tools::per_element());
+    BOOST_TEST(view->isVisible());
+    // later clicks in the dropdown work as usual
+    fixture.clickItem(0);
+    BOOST_TEST(fixture.getCheckStates() ==
+                   (std::vector<bool>{true, false, true}),
+               boost::test_tools::per_element());
+    combo.hidePopup();
+
+    // a quick click on the combo box whose dropdown opens under the cursor
+    press_combo();
+    release_over(1, press_global_pos);
+    BOOST_TEST(fixture.getCheckStates() ==
+                   (std::vector<bool>{true, false, true}),
+               boost::test_tools::per_element());
+    BOOST_TEST(view->isVisible());
+    fixture.clickItem(1);
+    BOOST_TEST(fixture.getCheckStates() ==
+                   (std::vector<bool>{true, true, true}),
+               boost::test_tools::per_element());
+    combo.hidePopup();
+
+    // a press held without moving for longer than the double-click interval
+    auto* style_hints = QGuiApplication::styleHints();
+    const int double_click_interval = style_hints->mouseDoubleClickInterval();
+    style_hints->setMouseDoubleClickInterval(1);
+    press_combo();
+    QTest::qWait(10);
+    release_over(1, press_global_pos);
+    style_hints->setMouseDoubleClickInterval(double_click_interval);
+    BOOST_TEST(fixture.getCheckStates() ==
+                   (std::vector<bool>{true, false, true}),
+               boost::test_tools::per_element());
     BOOST_TEST(view->isVisible());
 }
 

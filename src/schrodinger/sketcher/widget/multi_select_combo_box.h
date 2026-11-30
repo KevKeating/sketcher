@@ -1,13 +1,16 @@
 #pragma once
 
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QList>
+#include <QPointF>
 #include <QString>
 #include <QVariant>
 
 #include "schrodinger/sketcher/definitions.h"
 
 class QKeyEvent;
+class QMouseEvent;
 class QStandardItemModel;
 
 namespace schrodinger
@@ -20,7 +23,9 @@ namespace sketcher
  *
  * Every item added to the combo box (e.g. with addItem() or addItems()) is
  * user-checkable and starts unchecked. Clicking an item in the dropdown, or
- * pressing Space on it, toggles it and keeps the dropdown open. Pressing Enter
+ * pressing Space on it, toggles it and keeps the dropdown open. Pressing the
+ * mouse button on the combo box, dragging into the dropdown and releasing over
+ * an item also toggles that item and keeps the dropdown open. Pressing Enter
  * or Return toggles the item and closes the dropdown. Escape or a click
  * outside the dropdown closes it.
  *
@@ -92,9 +97,15 @@ class SKETCHER_API MultiSelectComboBox : public QComboBox
   protected:
     /**
      * Overridden QObject method: toggle items in the dropdown in response to
-     * clicks and key presses without closing it
+     * clicks, press-drag-releases and key presses without closing it
      */
     bool eventFilter(QObject* watched, QEvent* event) override;
+
+    /**
+     * Overridden QComboBox method: if the press opens the dropdown, remember
+     * where and when, so that releasing the button over an item can toggle it
+     */
+    void mousePressEvent(QMouseEvent* event) override;
 
     /**
      * Overridden QComboBox method: paint the display text instead of the
@@ -118,6 +129,22 @@ class SKETCHER_API MultiSelectComboBox : public QComboBox
      * shouldn't also handle it
      */
     bool handleDropdownKeyPress(QKeyEvent* event);
+
+    /**
+     * Respond to a mouse button release in the dropdown's viewport
+     */
+    void handleDropdownMouseRelease(QMouseEvent* event);
+
+    /**
+     * @return Whether the given release, which ends a press on the combo box
+     * that opened the dropdown, is the end of a press-drag-release rather than
+     * of a quick click. As in QComboBox, it is if the mouse moved away from
+     * where it was pressed or if the button was held for longer than the
+     * double-click interval. Otherwise, the release would toggle whichever
+     * item the dropdown opened under the cursor, which happens with styles
+     * that position the dropdown over the combo box, such as Fusion.
+     */
+    bool isDragRelease(QMouseEvent* event) const;
 
     /**
      * @return Whether the dropdown's current item is highlighted, i.e.
@@ -159,6 +186,13 @@ class SKETCHER_API MultiSelectComboBox : public QComboBox
     QStandardItemModel* m_model = nullptr;
     // The row that a mouse press in the dropdown landed on, or -1
     int m_pressed_row = -1;
+    // Whether a press on the combo box opened the dropdown and its button
+    // hasn't been released yet
+    bool m_dropdown_opened_by_press = false;
+    // The global position of the press that opened the dropdown
+    QPointF m_opening_press_pos;
+    // Started by the press that opened the dropdown
+    QElapsedTimer m_opening_press_timer;
     // Whether checkedItemsChanged() is suppressed during a batch update
     bool m_suppress_changed_signal = false;
     // Whether a check state changed while checkedItemsChanged() was suppressed
