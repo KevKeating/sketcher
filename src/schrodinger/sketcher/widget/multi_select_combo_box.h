@@ -138,13 +138,24 @@ class SKETCHER_API MultiSelectComboBox : public QComboBox
     void handleDropdownMouseRelease(QMouseEvent* event);
 
     /**
-     * @return Whether the given release, which ends a press on the combo box
-     * that opened the dropdown, is the end of a press-drag-release rather than
-     * of a quick click. As in QComboBox, it is if the mouse moved away from
-     * where it was pressed or if the button was held for longer than the
-     * double-click interval. Otherwise, the release would toggle whichever
-     * item the dropdown opened under the cursor, which happens with styles
-     * that position the dropdown over the combo box, such as Fusion.
+     * Determine whether the given mouse event qualifies as the release of a
+     * press-drag-release interaction with the combo box. This is used to
+     * determine whether we should toggle the check state of the item under the
+     * cursor.
+     * @param event the mouse release event that corresponds to the end of the
+     * mouse press that opened the popup
+     * @return Whether the mouse release qualifies as a press-drag-release
+     * rather than a normal mouse click.  As in QComboBox, this will be true if
+     * either of the following conditions are met:
+     *   - the mouse moved far enough away from where it was pressed (~10
+     *     pixels)
+     *   - the button was held for longer than the double-click interval
+     *
+     * Without these checks, clicking to open the combo box would inadvertently
+     * trigger the combo box item that appears under the cursor. This is
+     * relevant on platforms where the combo box's popup is drawn over the combo
+     * box (e.g. WASM), as opposed to platforms where the pop up is always
+     * positioned beneath the combo box, such as Windows.
      */
     bool isDragRelease(QMouseEvent* event) const;
 
