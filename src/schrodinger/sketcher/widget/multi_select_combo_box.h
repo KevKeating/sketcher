@@ -103,25 +103,11 @@ class SKETCHER_API MultiSelectComboBox : public QComboBox
 
     /**
      * Overridden QComboBox method: if the press opens the dropdown, remember
-     * where and when, so that releasing the button over an item can toggle it
-     */
-    void mousePressEvent(QMouseEvent* event) override;
-
-    /**
-     * Overridden QWidget method: while the button that opened the dropdown is
-     * held, make the dropdown item under the cursor current, which highlights
-     * it. Since the press landed on the combo box before the dropdown opened,
-     * Qt may deliver the following moves to the combo box rather than to the
+     * where and when, so that releasing the button over an item can toggle it.
+     * Qt forwards the moves and the release that follow the press to the
      * dropdown.
      */
-    void mouseMoveEvent(QMouseEvent* event) override;
-
-    /**
-     * Overridden QComboBox method: if this releases the button that opened the
-     * dropdown, toggle the dropdown item under the cursor. As with moves, Qt
-     * may deliver this release to the combo box rather than to the dropdown.
-     */
-    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
 
     /**
      * Overridden QComboBox method: paint the display text instead of the
@@ -150,19 +136,6 @@ class SKETCHER_API MultiSelectComboBox : public QComboBox
      * Respond to a mouse button release in the dropdown's viewport
      */
     void handleDropdownMouseRelease(QMouseEvent* event);
-
-    /**
-     * Respond to the release of the button whose press on the combo box opened
-     * the dropdown, wherever Qt delivers it, by toggling the dropdown item
-     * under the cursor if the release ends a press-drag-release
-     */
-    void handleOpeningPressRelease(QMouseEvent* event);
-
-    /**
-     * @return The row of the dropdown item at the given global position, or -1
-     * if there is none, including when the dropdown doesn't cover the position
-     */
-    int getDropdownRowAt(const QPointF& global_pos) const;
 
     /**
      * @return Whether the given release, which ends a press on the combo box
@@ -215,8 +188,12 @@ class SKETCHER_API MultiSelectComboBox : public QComboBox
     QStandardItemModel* m_model = nullptr;
     // The row that a mouse press in the dropdown landed on, or -1
     int m_pressed_row = -1;
+    // Whether a left button press on the combo box is being handled
+    bool m_handling_left_press = false;
     // Whether a press on the combo box opened the dropdown and its button
-    // hasn't been released yet
+    // hasn't been released yet. This doesn't check whether the dropdown is
+    // visible, since a style may animate the dropdown open, in which case it
+    // isn't visible until the animation finishes.
     bool m_dropdown_opened_by_press = false;
     // The global position of the press that opened the dropdown
     QPointF m_opening_press_pos;
