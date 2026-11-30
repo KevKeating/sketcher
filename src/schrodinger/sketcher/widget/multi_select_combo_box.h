@@ -108,6 +108,22 @@ class SKETCHER_API MultiSelectComboBox : public QComboBox
     void mousePressEvent(QMouseEvent* event) override;
 
     /**
+     * Overridden QWidget method: while the button that opened the dropdown is
+     * held, make the dropdown item under the cursor current, which highlights
+     * it. Since the press landed on the combo box before the dropdown opened,
+     * Qt may deliver the following moves to the combo box rather than to the
+     * dropdown.
+     */
+    void mouseMoveEvent(QMouseEvent* event) override;
+
+    /**
+     * Overridden QComboBox method: if this releases the button that opened the
+     * dropdown, toggle the dropdown item under the cursor. As with moves, Qt
+     * may deliver this release to the combo box rather than to the dropdown.
+     */
+    void mouseReleaseEvent(QMouseEvent* event) override;
+
+    /**
      * Overridden QComboBox method: paint the display text instead of the
      * current item's text
      */
@@ -134,6 +150,19 @@ class SKETCHER_API MultiSelectComboBox : public QComboBox
      * Respond to a mouse button release in the dropdown's viewport
      */
     void handleDropdownMouseRelease(QMouseEvent* event);
+
+    /**
+     * Respond to the release of the button whose press on the combo box opened
+     * the dropdown, wherever Qt delivers it, by toggling the dropdown item
+     * under the cursor if the release ends a press-drag-release
+     */
+    void handleOpeningPressRelease(QMouseEvent* event);
+
+    /**
+     * @return The row of the dropdown item at the given global position, or -1
+     * if there is none, including when the dropdown doesn't cover the position
+     */
+    int getDropdownRowAt(const QPointF& global_pos) const;
 
     /**
      * @return Whether the given release, which ends a press on the combo box

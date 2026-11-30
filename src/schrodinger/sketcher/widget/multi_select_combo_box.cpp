@@ -234,18 +234,37 @@ bool MultiSelectComboBox::handleDropdownKeyPress(QKeyEvent* event)
 
 void MultiSelectComboBox::handleDropdownMouseRelease(QMouseEvent* event)
 {
-    const int row = view()->indexAt(event->position().toPoint()).row();
-    if (m_dropdown_opened_by_press) {
-        // The button was pressed on the combo box and then released over the
-        // dropdown
-        if (row >= 0 && isDragRelease(event)) {
+    if (m_dropdown_opened_by_press && event->button() == Qt::LeftButton) {
+        handleOpeningPressRelease(event);
+    } else {
+        const int row = view()->indexAt(event->position().toPoint()).row();
+        if (row >= 0 && row == m_pressed_row) {
             toggleItemByUser(row);
         }
-    } else if (row >= 0 && row == m_pressed_row) {
-        toggleItemByUser(row);
     }
     m_pressed_row = -1;
+}
+
+void MultiSelectComboBox::handleOpeningPressRelease(QMouseEvent* event)
+{
     m_dropdown_opened_by_press = false;
+    const int row = getDropdownRowAt(event->globalPosition());
+    if (row >= 0 && isDragRelease(event)) {
+        toggleItemByUser(row);
+    }
+}
+
+int MultiSelectComboBox::getDropdownRowAt(const QPointF& global_pos) const
+{
+    auto* viewport = view()->viewport();
+    if (!viewport->isVisible()) {
+        return -1;
+    }
+    const auto pos = viewport->mapFromGlobal(global_pos).toPoint();
+    if (!viewport->rect().contains(pos)) {
+        return -1;
+    }
+    return view()->indexAt(pos).row();
 }
 
 bool MultiSelectComboBox::isDragRelease(QMouseEvent* event) const
@@ -267,6 +286,29 @@ void MultiSelectComboBox::mousePressEvent(QMouseEvent* event)
         m_dropdown_opened_by_press = true;
         m_opening_press_pos = event->globalPosition();
         m_opening_press_timer.start();
+    }
+}
+
+void MultiSelectComboBox::mouseMoveEvent(QMouseEvent* event)
+{
+    QComboBox::mouseMoveEvent(event);
+    if (!m_dropdown_opened_by_press) {
+        return;
+    }
+    // Match the highlighting that QComboBox's dropdown applies when the moves
+    // are delivered to it instead
+    const int row = getDropdownRowAt(event->globalPosition());
+    const auto index = model()->index(row, 0);
+    if (index.isValid() && index.flags().testFlag(Qt::ItemIsEnabled)) {
+        view()->setCurrentIndex(index);
+    }
+}
+
+void MultiSelectComboBox::mouseReleaseEvent(QMouseEvent* event)
+{
+    QComboBox::mouseReleaseEvent(event);
+    if (m_dropdown_opened_by_press && event->button() == Qt::LeftButton) {
+        handleOpeningPressRelease(event);
     }
 }
 
