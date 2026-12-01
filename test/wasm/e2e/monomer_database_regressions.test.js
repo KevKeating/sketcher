@@ -13,7 +13,6 @@ import {
   expectCursor,
   expectDialog,
   getExportedHelm,
-  getRect,
   isWidgetVisible,
   pasteText,
   place,
@@ -21,6 +20,7 @@ import {
   requireRect,
   screenshotView,
   selectAll,
+  setViewportSize,
   waitAtoms,
   widgetState,
 } from './e2e_helpers.js';
@@ -288,41 +288,36 @@ test('SKETCH-2827: loading a database without the active DB monomer falls back t
   expect(await getExportedHelm(page)).toBe('RNA1{R(A)P}$$$$V2.0');
 });
 
-test('SKETCH-2827: a long-press popup with no room below its button in a small canvas opens above it, inside the canvas', async ({
+test('SKETCH-2827: a long-press popup with no room to the right of its button in a narrow canvas is clamped inside it', async ({
   page,
 }) => {
-  // mixed_monomers.json gives the G palette a Monomer Database entry, and so
-  // a second row
-  await loadDatabase(page, 'mixed_monomers.json');
-  const full = await popupInfo(page, 'gly_btn');
+  // lys_btn is in the side bar's middle column, and its four-monomer palette
+  // is one of the widest. The core palettes are too short to be pushed above
+  // their buttons unless the canvas is so short that the side bar's buttons
+  // cover each other, so this test narrows the canvas instead.
+  const full = await popupInfo(page, 'lys_btn');
   await dismissPopup(page);
-  const before = await requireRect(page, 'widget:gly_btn');
-  const viewBefore = await requireRect(page, 'widget:view');
+  await setViewportSize(page, 150, page.viewportSize().height);
   const { width } = page.viewportSize();
-  // leave less room below the button than the palette needs
-  const height = before.y + before.height + Math.floor(full.height / 2);
-  await page.setViewportSize({ width, height });
-  // Qt only sees the new canvas size once the browser's ResizeObserver fires
-  await expect
-    .poll(async () => {
-      const view = await getRect(page, 'widget:view');
-      return view !== null && view.height !== viewBefore.height;
-    })
-    .toBe(true);
 
-  // Check that the shrunken canvas leaves too little room below the button,
-  // using the button's position after the resize
-  const button = await requireRect(page, 'widget:gly_btn');
-  const roomBelow = height - (button.y + button.height);
-  expect(roomBelow).toBeLessThan(full.height);
-  expect(button.y).toBeGreaterThanOrEqual(full.height);
+  // Check that the palette no longer fits to the right of the button's left
+  // edge, using the button's position after the resize
+  const button = await requireRect(page, 'widget:lys_btn');
+  expect(button.x + full.width).toBeGreaterThan(width);
+  // The narrow canvas also narrows the side bar, so its columns overlap.
+  // Check that the long press, at the button's center, still lands on it.
+  const centerX = button.x + button.width / 2;
+  for (const neighbor of ['his_btn', 'arg_btn']) {
+    const rect = await requireRect(page, `widget:${neighbor}`);
+    expect(centerX < rect.x || centerX >= rect.x + rect.width, neighbor).toBe(true);
+  }
 
-  // A long-press popup keeps its size and opens above the button instead
-  const popup = await popupInfo(page, 'gly_btn');
+  // A long-press popup keeps its size, opens below the button, and is then
+  // clamped into the canvas
+  const popup = await popupInfo(page, 'lys_btn');
   expect(popup.width).toBe(full.width);
   expect(popup.height).toBe(full.height);
-  expect(popup.x).toBe(button.x);
-  expect(popup.y).toBe(button.y - full.height);
-  expect(popup.y + popup.height).toBeLessThanOrEqual(height);
+  expect(popup.x).toBe(width - full.width);
+  expect(popup.y).toBe(button.y + button.height);
   await dismissPopup(page);
 });
