@@ -324,6 +324,20 @@ class SKETCHER_API MonomerDatabaseFilter
 };
 
 /**
+ * @return a filter for exactly one polymer type with the given natural analog
+ * and monomer type ANY. The long-press monomer popups open the Monomer
+ * Database popup with this filter, and use it to decide whether to offer that
+ * at all.
+ * @param polymer_type PEPTIDE or NUCLEIC_ACID
+ * @param analog The natural analog filter
+ * @param specific The natural analog if `analog` is SPECIFIC. It must be one
+ * of the filter's natural analog choices.
+ */
+SKETCHER_API MonomerDatabaseFilter make_natural_analog_filter(
+    MonomerDbPolymerType polymer_type, NaturalAnalogFilter analog,
+    const std::string& specific = {});
+
+/**
  * @return the polymer type flag (PEPTIDE, NUCLEIC_ACID or CHEM) for the given
  * monomer, or NONE if its polymer type is missing or not one of those three
  */

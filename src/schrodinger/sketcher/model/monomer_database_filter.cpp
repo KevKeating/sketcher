@@ -468,6 +468,16 @@ bool MonomerDatabaseFilter::matches(const MonomerInfo& info) const
     return false;
 }
 
+MonomerDatabaseFilter
+make_natural_analog_filter(MonomerDbPolymerType polymer_type,
+                           NaturalAnalogFilter analog,
+                           const std::string& specific)
+{
+    MonomerDatabaseFilter filter(polymer_type);
+    filter.setNaturalAnalog(analog, specific);
+    return filter;
+}
+
 /**
  * @return the chain type of the given monomer, or std::nullopt if its polymer
  * type is missing or invalid

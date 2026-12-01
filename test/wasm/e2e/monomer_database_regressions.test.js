@@ -17,7 +17,6 @@ import {
   isWidgetVisible,
   pasteText,
   place,
-  popupButtons,
   popupInfo,
   requireRect,
   screenshotView,
@@ -27,6 +26,7 @@ import {
 } from './e2e_helpers.js';
 import {
   MONOMER_DB_TABLE,
+  PALETTE_MONOMER_DB_ENTRY,
   chooseFromMonomerDatabase,
   closeMonomerDatabase,
   expectAttachments,
@@ -36,7 +36,9 @@ import {
   monomerDatabaseSymbols,
   monomerDatabaseTable,
   openMonomerDatabase,
+  openMonomerDatabaseFromPalette,
   openMonomerSketcher,
+  paletteNames,
   searchMonomerDatabase,
 } from './monomer_helpers.js';
 
@@ -46,7 +48,7 @@ test.beforeEach(async ({ page }) => {
 test.setTimeout(120_000);
 
 async function expectPalette(page, button, symbols) {
-  expect((await popupButtons(page, button)).map((item) => item.text)).toEqual(symbols);
+  expect((await popupInfo(page, button)).buttons.map((item) => item.text)).toEqual(symbols);
   await dismissPopup(page);
 }
 
@@ -179,15 +181,18 @@ test('SKETCH-2870: choosing a database peptide mutates the selection rather than
   expect(await getExportedHelm(page)).toBe('PEPTIDE1{[ac]}$$$$V2.0');
 });
 
-test('SKETCH-2788: the upload menu reports success and replaces large analog palettes with native definitions', async ({
+test('SKETCH-2788: the upload menu reports success; database analogs come from the Monomer Database and palettes keep their core monomers', async ({
   page,
 }) => {
   await loadDatabase(page, 'chembl_monomers_no_id.json');
-  const large = await popupButtons(page, 'gly_btn');
-  expect(large.length).toBeGreaterThan(3);
-  expect(large.some((button) => button.text === 'Boc_G')).toBe(true);
-  await dismissPopup(page);
-  await choosePopup(page, 'gly_btn', 'Boc_G', { scroll: true });
+  // the palette doesn't list the database's G analogs, but offers them
+  expect(await paletteNames(page, 'gly_btn')).toEqual([
+    'analog_G_btn',
+    'analog_meG_btn',
+    PALETTE_MONOMER_DB_ENTRY,
+  ]);
+  await openMonomerDatabaseFromPalette(page, 'gly_btn');
+  await chooseFromMonomerDatabase(page, 'Boc_G');
   await place(page);
   expect(await getExportedHelm(page)).toContain('{[Boc_G]}');
   await clear(page);
@@ -283,45 +288,41 @@ test('SKETCH-2827: loading a database without the active DB monomer falls back t
   expect(await getExportedHelm(page)).toBe('RNA1{R(A)P}$$$$V2.0');
 });
 
-test('SKETCH-2827: a long-press popup with no room beside its button in a small canvas is clamped inside it', async ({
+test('SKETCH-2827: a long-press popup with no room below its button in a small canvas opens above it, inside the canvas', async ({
   page,
 }) => {
-  // gly_btn is in the side bar's right-hand column, and its ChEMBL palette is
-  // one of the largest, so a small canvas can still hold the palette while
-  // leaving it no room to the right of the button's left edge or on either
-  // side of the button vertically
-  await loadDatabase(page, 'chembl_monomers_no_id.json');
+  // mixed_monomers.json gives the G palette a Monomer Database entry, and so
+  // a second row
+  await loadDatabase(page, 'mixed_monomers.json');
   const full = await popupInfo(page, 'gly_btn');
   await dismissPopup(page);
-  const width = full.width + 26;
-  const height = full.height + 76;
+  const before = await requireRect(page, 'widget:gly_btn');
   const viewBefore = await requireRect(page, 'widget:view');
+  const { width } = page.viewportSize();
+  // leave less room below the button than the palette needs
+  const height = before.y + before.height + Math.floor(full.height / 2);
   await page.setViewportSize({ width, height });
   // Qt only sees the new canvas size once the browser's ResizeObserver fires
   await expect
     .poll(async () => {
       const view = await getRect(page, 'widget:view');
-      return (
-        view !== null && (view.width !== viewBefore.width || view.height !== viewBefore.height)
-      );
+      return view !== null && view.height !== viewBefore.height;
     })
     .toBe(true);
 
-  // Check that the shrunken canvas forces both kinds of clamping, using the
-  // button's position after the resize
+  // Check that the shrunken canvas leaves too little room below the button,
+  // using the button's position after the resize
   const button = await requireRect(page, 'widget:gly_btn');
-  const roomAbove = button.y;
   const roomBelow = height - (button.y + button.height);
-  expect(button.x + full.width).toBeGreaterThan(width);
-  expect(roomAbove).toBeLessThan(full.height);
   expect(roomBelow).toBeLessThan(full.height);
+  expect(button.y).toBeGreaterThanOrEqual(full.height);
 
+  // A long-press popup keeps its size and opens above the button instead
   const popup = await popupInfo(page, 'gly_btn');
-  // A long-press popup keeps its size, opens on the side of the button with
-  // more room, and is then clamped into the canvas
   expect(popup.width).toBe(full.width);
   expect(popup.height).toBe(full.height);
-  expect(popup.x).toBe(width - full.width);
-  expect(popup.y).toBe(roomBelow >= roomAbove ? height - full.height : 0);
+  expect(popup.x).toBe(button.x);
+  expect(popup.y).toBe(button.y - full.height);
+  expect(popup.y + popup.height).toBeLessThanOrEqual(height);
   await dismissPopup(page);
 });

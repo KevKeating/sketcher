@@ -1,49 +1,31 @@
 #pragma once
 
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "schrodinger/sketcher/definitions.h"
-#include "schrodinger/sketcher/widget/modular_popup.h"
-#include "schrodinger/rdkit_extensions/monomer_database.h"
+#include "schrodinger/sketcher/widget/monomer_symbol_popup.h"
 
 namespace schrodinger
 {
-namespace rdkit_extensions
-{
-struct MonomerInfo;
-}
-
 namespace sketcher
 {
 
 /**
- * Popup showing non-natural analogs for a standard amino acid button.
- *
- * The first entry (ID 0) is the standard amino acid; subsequent entries
- * are the non-natural analogs (D-amino acids, N-methyl variants, etc.)
- * sourced from the monomer database.
+ * Popup showing the analogs of a standard amino acid button, e.g. D-amino
+ * acids and N-methyl variants. See MonomerSymbolPopup.
  */
-class SKETCHER_API AminoAcidSymbolPopup : public ModularPopup
+class SKETCHER_API AminoAcidSymbolPopup : public MonomerSymbolPopup
 {
   public:
-    AminoAcidSymbolPopup(
-        const std::string& standard_symbol, const std::string& standard_name,
-        const std::vector<rdkit_extensions::MonomerInfo>& analogs,
-        QWidget* parent = nullptr);
-
     /**
-     * @return The HELM symbol for the given button ID
+     * @param standard_symbol The standard amino acid's one-letter code
+     * @param analog_symbols The symbols of its analogs
+     * @param parent The parent widget
      */
-    QString getSymbolForId(int id) const;
-
-  protected:
-    void generateButtonPackets() override;
-    int getButtonIDToCheck() override;
-
-  private:
-    std::unordered_map<int, rdkit_extensions::MonomerID> m_id_to_monomer;
+    AminoAcidSymbolPopup(const std::string& standard_symbol,
+                         const std::vector<std::string>& analog_symbols,
+                         QWidget* parent = nullptr);
 };
 
 } // namespace sketcher

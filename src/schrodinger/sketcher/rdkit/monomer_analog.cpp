@@ -185,29 +185,28 @@ AnalogMap get_merged_na_analogs()
     return base;
 }
 
-std::vector<rdkit_extensions::MonomerInfo> get_analogs_for_na_button(
-    const std::string& symbol, const AnalogMap& analogs_by_na,
-    const std::unordered_map<std::string, std::string>& standard_names)
+std::string get_natural_analog_for_na_button(const std::string& symbol)
 {
-    std::vector<rdkit_extensions::MonomerInfo> analogs;
     auto override_it = NA_ANALOG_LOOKUP_OVERRIDES.find(symbol);
-    const auto& lookup_key = override_it != NA_ANALOG_LOOKUP_OVERRIDES.end()
-                                 ? override_it->second
-                                 : symbol;
-    if (override_it != NA_ANALOG_LOOKUP_OVERRIDES.end()) {
-        auto parent_name_it = standard_names.find(lookup_key);
-        rdkit_extensions::MonomerInfo parent_entry;
-        parent_entry.symbol = lookup_key;
-        parent_entry.name = parent_name_it != standard_names.end()
-                                ? parent_name_it->second
-                                : lookup_key;
-        analogs.push_back(std::move(parent_entry));
+    return override_it != NA_ANALOG_LOOKUP_OVERRIDES.end() ? override_it->second
+                                                           : symbol;
+}
+
+std::vector<std::string>
+get_analogs_for_na_button(const std::string& symbol,
+                          const AnalogMap& analogs_by_na)
+{
+    std::vector<std::string> analogs;
+    const auto natural_analog = get_natural_analog_for_na_button(symbol);
+    if (natural_analog != symbol) {
+        analogs.push_back(natural_analog);
     }
-    auto analog_it = analogs_by_na.find(lookup_key);
+    auto analog_it = analogs_by_na.find(natural_analog);
     if (analog_it != analogs_by_na.end()) {
         for (const auto& m : analog_it->second) {
-            if (m.symbol.value_or("") != symbol) {
-                analogs.push_back(m);
+            auto analog_symbol = m.symbol.value_or("");
+            if (analog_symbol != symbol) {
+                analogs.push_back(std::move(analog_symbol));
             }
         }
     }

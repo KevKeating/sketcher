@@ -33,7 +33,9 @@ namespace sketcher
 {
 
 enum class AminoAcidTool;
+enum class MonomerDbPolymerType : unsigned;
 enum class MonomerToolType;
+enum class NaturalAnalogFilter;
 enum class NucleicAcidTool;
 class AminoAcidSymbolPopup;
 class CustomNucleotidePopup;
@@ -88,8 +90,28 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
     void setLoadMonomerDatabaseVisible(bool visible);
 
   protected:
-    /** Rebuild monomer analog popups from the current monomer database. */
-    void updateMonomerButtons();
+    /**
+     * Create the long-press popups of the standard monomer buttons. Their
+     * monomers come from the core monomer database, so they never change.
+     */
+    void buildMonomerSymbolPopups();
+
+    /**
+     * Update the long-press popups from the current monomer database: their
+     * tooltips, whether they offer the Monomer Database popup, and whether
+     * their buttons have a popup at all. This never changes the popups'
+     * monomers, the buttons' monomers or the model.
+     */
+    void updateMonomerSymbolPopups();
+
+    /**
+     * Respond to the user clicking a long-press popup's Monomer Database entry
+     * by showing the Monomer Database popup with the corresponding filter (see
+     * make_natural_analog_filter())
+     */
+    void onMonomerDatabaseRequested(MonomerDbPolymerType polymer_type,
+                                    NaturalAnalogFilter analog,
+                                    const std::string& specific_analog);
 
     std::unique_ptr<Ui::MonomerToolWidget> ui;
     boost::bimap<QAbstractButton*, AminoAcidTool> m_button_amino_acid_bimap;

@@ -108,16 +108,23 @@ atoms_needing_mutation(const std::unordered_set<const RDKit::Atom*>& atoms,
 SKETCHER_API AnalogMap get_merged_na_analogs();
 
 /**
- * Build the analog list for an NA button: optionally prepend a parent
- * standard (e.g. R for the dR button) sourced from `standard_names`,
- * then append the natural-analog list keyed by the override target (or
- * `symbol` itself if no override applies), filtering out entries whose
- * symbol matches `symbol` (the button's own standard).
+ * @return the natural analog that an NA button's monomers share: R for the dR
+ * button (since dR has NATURAL_ANALOG=R), and the button's own symbol
+ * otherwise
  */
-SKETCHER_API std::vector<rdkit_extensions::MonomerInfo>
-get_analogs_for_na_button(
-    const std::string& symbol, const AnalogMap& analogs_by_na,
-    const std::unordered_map<std::string, std::string>& standard_names);
+SKETCHER_API std::string
+get_natural_analog_for_na_button(const std::string& symbol);
+
+/**
+ * Build the analog symbol list for an NA button: the monomers keyed by the
+ * button's natural analog (see get_natural_analog_for_na_button()) in
+ * `analogs_by_na`, excluding the button's own symbol. For a button whose
+ * natural analog isn't its own symbol (i.e. dR), that natural analog (R) comes
+ * first.
+ */
+SKETCHER_API std::vector<std::string>
+get_analogs_for_na_button(const std::string& symbol,
+                          const AnalogMap& analogs_by_na);
 
 } // namespace sketcher
 } // namespace schrodinger
