@@ -1,8 +1,9 @@
-
 #define BOOST_TEST_MODULE test_edit_atom_properties_view_model
 
 #include <map>
 #include <ostream>
+#include <set>
+#include <variant>
 
 #include <boost/test/unit_test.hpp>
 
@@ -55,19 +56,19 @@ struct MolModelFixture {
      * @return the new atom
      */
     const RDKit::Atom*
-    add_atom(const std::shared_ptr<AbstractAtomProperties>& props)
+    addAtom(const std::shared_ptr<AbstractAtomProperties>& props)
     {
         mol_model.addAtom(Element::C, RDGeom::Point3D());
-        auto* atom = get_last_atom();
+        auto* atom = getLastAtom();
         auto [new_atom, maybe_enhanced_stereo] =
             create_atom_with_properties(props);
         mol_model.mutateAtoms({atom}, *new_atom, maybe_enhanced_stereo);
-        atom = get_last_atom();
+        atom = getLastAtom();
         BOOST_REQUIRE(*read_properties_from_atom(atom) == *props);
         return atom;
     }
 
-    const RDKit::Atom* get_last_atom() const
+    const RDKit::Atom* getLastAtom() const
     {
         auto* mol = mol_model.getMol();
         return mol->getAtomWithIdx(mol->getNumAtoms() - 1);
@@ -77,9 +78,9 @@ struct MolModelFixture {
      * Create a ViewModel for a new atom with the given properties
      */
     EditAtomPropertiesViewModel
-    create_view_model(const std::shared_ptr<AbstractAtomProperties>& props)
+    createViewModel(const std::shared_ptr<AbstractAtomProperties>& props)
     {
-        return EditAtomPropertiesViewModel(add_atom(props), &mol_model);
+        return EditAtomPropertiesViewModel(addAtom(props), &mol_model);
     }
 
     /**
@@ -87,8 +88,8 @@ struct MolModelFixture {
      * specified atom of that molecule
      */
     EditAtomPropertiesViewModel
-    create_view_model_from_smiles(const std::string& smiles,
-                                  const unsigned int atom_idx)
+    createViewModelFromSmiles(const std::string& smiles,
+                              const unsigned int atom_idx)
     {
         auto num_atoms = mol_model.getMol()->getNumAtoms();
         mol_model.addMol(*rdkit_extensions::to_rdkit(smiles));
@@ -141,7 +142,7 @@ BOOST_AUTO_TEST_CASE(test_load_atom)
     props->element = Element::N;
     props->charge = 2;
     props->unpaired_electrons = 3;
-    auto view_model = create_view_model(props);
+    auto view_model = createViewModel(props);
     BOOST_TEST(view_model.getEnumValue<AtomOrQuery>(Field::SET_AS) ==
                AtomOrQuery::ATOM);
     BOOST_TEST(view_model.getValue<std::string>(Field::ATOM_ELEMENT) == "N");
@@ -168,7 +169,7 @@ BOOST_AUTO_TEST_CASE(test_load_query)
     props->aromaticity = QueryAromaticity::AROMATIC;
     props->ring_count_type = QueryCount::EXACTLY;
     props->ring_count_exact_val = 3;
-    auto view_model = create_view_model(props);
+    auto view_model = createViewModel(props);
     BOOST_TEST(view_model.getEnumValue<AtomOrQuery>(Field::SET_AS) ==
                AtomOrQuery::QUERY);
     BOOST_TEST(view_model.getValue<std::string>(Field::ELEMENT_LIST) == "N, O");
@@ -200,7 +201,7 @@ BOOST_AUTO_TEST_CASE(test_query_type_enabled_fields)
         {QueryType::RGROUP, {false, false, false, false, true}},
         {QueryType::SMARTS, {false, false, false, false, false}},
     };
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     set_enum(view_model, Field::SET_AS, AtomOrQuery::QUERY);
     for (auto [query_type, exp] : expected) {
         BOOST_TEST_CONTEXT(query_type)
@@ -226,7 +227,7 @@ BOOST_AUTO_TEST_CASE(test_query_type_enabled_fields)
  */
 BOOST_AUTO_TEST_CASE(test_getProperties)
 {
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     view_model.setValue(Field::ATOM_ELEMENT, std::string("Mg"));
     view_model.setValue(Field::ATOM_CHARGE, 2);
     auto atom_props = get_atom_props(view_model);
@@ -282,7 +283,7 @@ BOOST_AUTO_TEST_CASE(test_getProperties)
  */
 BOOST_AUTO_TEST_CASE(test_getProperties_invalid)
 {
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     auto check_error = [&view_model](const std::string& message) {
         BOOST_CHECK_EXCEPTION(view_model.getProperties(),
                               InvalidAtomPropertyError,
@@ -319,7 +320,7 @@ BOOST_AUTO_TEST_CASE(test_getProperties_invalid)
  */
 BOOST_AUTO_TEST_CASE(test_buttons_and_reset)
 {
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     auto check_buttons = [&view_model](bool ok_enabled, bool reset_enabled) {
         BOOST_TEST(view_model.getField(Field::OK_BUTTON).enabled == ok_enabled);
         BOOST_TEST(view_model.getField(Field::RESET_BUTTON).enabled ==
@@ -359,7 +360,7 @@ BOOST_AUTO_TEST_CASE(test_buttons_and_reset)
  */
 BOOST_AUTO_TEST_CASE(test_enhanced_stereo)
 {
-    auto no_stereo_view_model = create_view_model(carbon());
+    auto no_stereo_view_model = createViewModel(carbon());
     BOOST_TEST(!no_stereo_view_model.isActive(Field::ATOM_STEREO_TYPE));
     BOOST_TEST(!no_stereo_view_model.isActive(Field::QUERY_STEREO_TYPE));
     BOOST_TEST(
@@ -368,8 +369,7 @@ BOOST_AUTO_TEST_CASE(test_enhanced_stereo)
                std::nullopt);
 
     // enhanced stereo requires a stereocenter, so we can't use a lone carbon
-    auto view_model =
-        create_view_model_from_smiles("N[C@H](C)C(=O)O |&1:1|", 1);
+    auto view_model = createViewModelFromSmiles("N[C@H](C)C(=O)O |&1:1|", 1);
     BOOST_TEST(view_model.isActive(Field::ATOM_STEREO_TYPE));
     BOOST_TEST(view_model.isActive(Field::ATOM_STEREO_GROUP_ID));
     BOOST_TEST(view_model.isActive(Field::QUERY_STEREO_TYPE));
@@ -402,7 +402,7 @@ BOOST_AUTO_TEST_CASE(test_enhanced_stereo)
  */
 BOOST_AUTO_TEST_CASE(test_transferring_settings)
 {
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     view_model.setValue(Field::ATOM_CHARGE, 2);
 
     set_enum(view_model, Field::SET_AS, AtomOrQuery::QUERY);
@@ -476,7 +476,7 @@ BOOST_AUTO_TEST_CASE(test_switchToAllowedList)
 {
     auto props = carbon();
     props->element = Element::S;
-    auto view_model = create_view_model(props);
+    auto view_model = createViewModel(props);
     view_model.switchToAllowedList();
     BOOST_TEST(view_model.getEnumValue<AtomOrQuery>(Field::SET_AS) ==
                AtomOrQuery::QUERY);
@@ -491,7 +491,7 @@ BOOST_AUTO_TEST_CASE(test_switchToAllowedList)
  */
 BOOST_AUTO_TEST_CASE(test_periodic_table_selection)
 {
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     view_model.selectAtomElementFromPeriodicTable(Element::FE);
     BOOST_TEST(view_model.getValue<std::string>(Field::ATOM_ELEMENT) == "Fe");
 
@@ -516,7 +516,7 @@ BOOST_AUTO_TEST_CASE(test_periodic_table_selection)
  */
 BOOST_AUTO_TEST_CASE(test_validateText)
 {
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     auto validate = [&view_model](Field field, const std::string& text) {
         return view_model.validateText(field, text);
     };
@@ -550,7 +550,7 @@ BOOST_AUTO_TEST_CASE(test_validateText)
  */
 BOOST_AUTO_TEST_CASE(test_fieldChanged)
 {
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     std::map<Field, int> emit_counts;
     bool isotope_enabled_when_emitted = true;
     view_model.fieldChanged.connect([&](const Field field) {
@@ -591,7 +591,7 @@ BOOST_AUTO_TEST_CASE(test_fieldChanged)
  */
 BOOST_AUTO_TEST_CASE(test_setValue_coercion)
 {
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     view_model.setValue(Field::ATOM_CHARGE, 100);
     BOOST_TEST(view_model.getValue<int>(Field::ATOM_CHARGE) == 8);
     view_model.setValue(Field::ATOM_ISOTOPE, std::optional<int>(-5));
@@ -615,7 +615,7 @@ BOOST_AUTO_TEST_CASE(test_setValue_coercion)
  */
 BOOST_AUTO_TEST_CASE(test_tooltips)
 {
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     BOOST_TEST(view_model.getField(Field::ATOM_ISOTOPE).tooltip ==
                "Isotope number");
     BOOST_TEST(view_model.getField(Field::QUERY_ISOTOPE).tooltip ==
@@ -634,21 +634,125 @@ BOOST_AUTO_TEST_CASE(test_tooltips)
 }
 
 /**
+ * Set every int and std::optional<int> field, other than the excluded fields,
+ * to a non-default value. The value is chosen generically from the field's
+ * state (the last choice for choice fields, or the maximum otherwise) so that
+ * fields added in the future are covered automatically.
+ */
+static void
+set_all_values_to_non_default(EditAtomPropertiesViewModel& view_model,
+                              const std::set<Field>& excluded_fields)
+{
+    for (auto field : view_model.getFields()) {
+        if (excluded_fields.count(field)) {
+            continue;
+        }
+        auto state = view_model.getField(field);
+        if (std::holds_alternative<int>(state.value)) {
+            view_model.setValue(field, state.choices.empty()
+                                           ? state.maximum
+                                           : state.choices.back().value);
+        } else if (std::holds_alternative<std::optional<int>>(state.value)) {
+            view_model.setValue(field, std::optional<int>(state.maximum));
+        } else {
+            continue;
+        }
+        BOOST_TEST_CONTEXT(field)
+        {
+            BOOST_TEST((view_model.getField(field).value != state.value));
+        }
+    }
+}
+
+/**
+ * Make sure that a SMARTS query ignores every field other than the SMARTS
+ * query itself, including all fields on the Advanced tab. This doesn't depend
+ * on the order of the fields, so any newly added field that isn't disabled for
+ * SMARTS queries will cause this test to fail.
+ */
+BOOST_AUTO_TEST_CASE(test_smarts_ignores_all_other_fields)
+{
+    auto view_model = createViewModel(carbon());
+    set_enum(view_model, Field::SET_AS, AtomOrQuery::QUERY);
+    BOOST_REQUIRE(view_model.getEnumValue<QueryType>(Field::QUERY_TYPE) ==
+                  QueryType::SPECIFIC_ELEMENT);
+    set_all_values_to_non_default(view_model,
+                                  {Field::SET_AS, Field::QUERY_TYPE});
+    set_enum(view_model, Field::QUERY_TYPE, QueryType::SMARTS);
+    view_model.setValue(Field::SMARTS_QUERY, std::string("[#6;R]"));
+
+    // enhanced stereo is only active when the atom has enhanced stereo, so it
+    // should be left unset for a plain carbon
+    AtomQueryProperties expected;
+    expected.query_type = QueryType::SMARTS;
+    expected.smarts_query = "[#6;R]";
+    BOOST_TEST(*view_model.getProperties() == expected);
+}
+
+/**
+ * Make sure that the isotope, charge, and unpaired electrons fields are ignored
+ * for the query types that disable them, even when they contain non-default
+ * values
+ */
+BOOST_AUTO_TEST_CASE(test_query_types_ignore_disabled_fields)
+{
+    struct Expected {
+        bool isotope, charge, unpaired;
+    };
+    std::map<QueryType, Expected> expected = {
+        {QueryType::ALLOWED_LIST, {false, true, false}},
+        {QueryType::NOT_ALLOWED_LIST, {false, true, false}},
+        {QueryType::WILDCARD, {true, true, false}},
+        {QueryType::SPECIFIC_ELEMENT, {true, true, true}},
+        {QueryType::RGROUP, {false, false, false}},
+    };
+    for (auto [query_type, exp] : expected) {
+        BOOST_TEST_CONTEXT(query_type)
+        {
+            auto view_model = createViewModel(carbon());
+            set_enum(view_model, Field::SET_AS, AtomOrQuery::QUERY);
+            set_all_values_to_non_default(view_model,
+                                          {Field::SET_AS, Field::QUERY_TYPE});
+            set_enum(view_model, Field::QUERY_TYPE, query_type);
+            auto props = get_query_props(view_model);
+            BOOST_TEST(props->query_type == query_type);
+            auto check = [&view_model](const auto& prop, const Field field,
+                                       const bool used) {
+                BOOST_TEST_CONTEXT(field)
+                {
+                    BOOST_TEST(prop.has_value() == used);
+                    if (used && prop.has_value()) {
+                        BOOST_TEST(static_cast<int>(*prop) ==
+                                   view_model.getField(field).maximum);
+                    }
+                }
+            };
+            check(props->isotope, Field::QUERY_ISOTOPE, exp.isotope);
+            check(props->charge, Field::QUERY_CHARGE, exp.charge);
+            check(props->unpaired_electrons, Field::QUERY_UNPAIRED_ELECTRONS,
+                  exp.unpaired);
+            // the Advanced tab is only disabled for SMARTS queries
+            BOOST_TEST(props->hasAdvancedProperties());
+        }
+    }
+}
+
+/**
  * Make sure that accept applies the current properties to the atom in the
  * MolModel
  */
 BOOST_AUTO_TEST_CASE(test_accept)
 {
-    auto view_model = create_view_model(carbon());
+    auto view_model = createViewModel(carbon());
     view_model.setValue(Field::ATOM_ELEMENT, std::string("N"));
     view_model.setValue(Field::ATOM_CHARGE, 1);
     auto expected_props = view_model.getProperties();
     view_model.accept();
     BOOST_TEST(mol_model.getMol()->getNumAtoms() == 1);
-    BOOST_TEST(*read_properties_from_atom(get_last_atom()) == *expected_props);
+    BOOST_TEST(*read_properties_from_atom(getLastAtom()) == *expected_props);
 
     // make sure that query properties are applied as well
-    auto query_view_model = create_view_model(carbon());
+    auto query_view_model = createViewModel(carbon());
     set_enum(query_view_model, Field::SET_AS, AtomOrQuery::QUERY);
     set_enum(query_view_model, Field::QUERY_TYPE, QueryType::ALLOWED_LIST);
     query_view_model.setValue(Field::ELEMENT_LIST, std::string("C, N, O"));
@@ -656,11 +760,11 @@ BOOST_AUTO_TEST_CASE(test_accept)
     BOOST_REQUIRE(expected_props->isQuery());
     query_view_model.accept();
     BOOST_TEST(mol_model.getMol()->getNumAtoms() == 2);
-    BOOST_TEST(*read_properties_from_atom(get_last_atom()) == *expected_props);
+    BOOST_TEST(*read_properties_from_atom(getLastAtom()) == *expected_props);
 
     // make sure that enhanced stereo is applied as well
     auto stereo_view_model =
-        create_view_model_from_smiles("N[C@H](C)C(=O)O |&1:1|", 1);
+        createViewModelFromSmiles("N[C@H](C)C(=O)O |&1:1|", 1);
     set_enum(stereo_view_model, Field::ATOM_STEREO_TYPE,
              RDKit::StereoGroupType::STEREO_OR);
     stereo_view_model.setValue(Field::ATOM_STEREO_GROUP_ID, 3);
@@ -673,10 +777,10 @@ BOOST_AUTO_TEST_CASE(test_accept)
                EnhancedStereo(RDKit::StereoGroupType::STEREO_OR, 3));
 
     // invalid properties should throw without modifying the atom
-    auto invalid_view_model = create_view_model(carbon());
+    auto invalid_view_model = createViewModel(carbon());
     invalid_view_model.setValue(Field::ATOM_ELEMENT, std::string("Qz"));
     BOOST_CHECK_THROW(invalid_view_model.accept(), InvalidAtomPropertyError);
-    BOOST_TEST(*read_properties_from_atom(get_last_atom()) == *carbon());
+    BOOST_TEST(*read_properties_from_atom(getLastAtom()) == *carbon());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

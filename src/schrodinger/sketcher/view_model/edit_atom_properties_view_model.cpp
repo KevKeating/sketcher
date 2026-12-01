@@ -5,7 +5,6 @@
 #include <type_traits>
 #include <vector>
 
-#include <boost/algorithm/string/join.hpp>
 #include <boost/algorithm/string/trim.hpp>
 
 #include <rdkit/GraphMol/Atom.h>
@@ -52,14 +51,6 @@ const std::string AROMATICITY_TOOLTIP =
 const std::string RING_COUNT_TOOLTIP =
     "Number of SSSR rings that have this atom as a member";
 const std::string RING_BOND_COUNT_TOOLTIP = "Number of ring bonds to this atom";
-
-const std::vector<Field> ADVANCED_FIELDS = {
-    Field::TOTAL_H_TYPE,         Field::TOTAL_H_EXACT_VALUE,
-    Field::NUM_CONNECTIONS,      Field::AROMATICITY,
-    Field::RING_COUNT_TYPE,      Field::RING_COUNT_EXACT_VALUE,
-    Field::RING_BOND_COUNT_TYPE, Field::RING_BOND_COUNT_EXACT_VALUE,
-    Field::SMALLEST_RING_SIZE,
-};
 
 // pairs of (enhanced stereo type field, enhanced stereo group ID field)
 const std::vector<std::pair<Field, Field>> ENHANCED_STEREO_FIELDS = {
@@ -172,11 +163,6 @@ static std::optional<int> to_optional_int(const std::optional<unsigned int> val)
         return std::nullopt;
     }
     return static_cast<int>(*val);
-}
-
-static std::string to_symbol(const Element element)
-{
-    return atomic_number_to_symbol(static_cast<unsigned int>(element));
 }
 
 static bool is_ascii_letter(const char c)
@@ -386,22 +372,31 @@ EditAtomPropertiesViewModel::EditAtomPropertiesViewModel(
     addField(Field::QUERY_STEREO_GROUP_ID, int_field(1, max_stereo_group_id));
 
     addField(Field::ADVANCED_TAB, no_value_field());
-    addField(Field::TOTAL_H_TYPE, choice_field(ANY_POSITIVE_EXACTLY_CHOICES));
-    addField(Field::TOTAL_H_EXACT_VALUE, int_field(0, MAX_QUERY_TOTAL_H));
+    addField(Field::TOTAL_H_TYPE, choice_field(ANY_POSITIVE_EXACTLY_CHOICES),
+             Field::ADVANCED_TAB);
+    addField(Field::TOTAL_H_EXACT_VALUE, int_field(0, MAX_QUERY_TOTAL_H),
+             Field::ADVANCED_TAB);
     addField(Field::NUM_CONNECTIONS,
-             optional_int_field(0, MAX_QUERY_NUM_CONNECTIONS));
+             optional_int_field(0, MAX_QUERY_NUM_CONNECTIONS),
+             Field::ADVANCED_TAB);
     addField(Field::AROMATICITY,
-             choice_field(AROMATICITY_CHOICES, AROMATICITY_TOOLTIP));
+             choice_field(AROMATICITY_CHOICES, AROMATICITY_TOOLTIP),
+             Field::ADVANCED_TAB);
     addField(Field::RING_COUNT_TYPE,
-             choice_field(ANY_POSITIVE_EXACTLY_CHOICES, RING_COUNT_TOOLTIP));
+             choice_field(ANY_POSITIVE_EXACTLY_CHOICES, RING_COUNT_TOOLTIP),
+             Field::ADVANCED_TAB);
     addField(Field::RING_COUNT_EXACT_VALUE,
-             int_field(0, MAX_QUERY_RING_COUNT, RING_COUNT_TOOLTIP));
+             int_field(0, MAX_QUERY_RING_COUNT, RING_COUNT_TOOLTIP),
+             Field::ADVANCED_TAB);
     addField(Field::RING_BOND_COUNT_TYPE,
-             choice_field(ANY_EXACTLY_CHOICES, RING_BOND_COUNT_TOOLTIP));
+             choice_field(ANY_EXACTLY_CHOICES, RING_BOND_COUNT_TOOLTIP),
+             Field::ADVANCED_TAB);
     addField(Field::RING_BOND_COUNT_EXACT_VALUE,
-             int_field(0, MAX_QUERY_RING_BOND_COUNT, RING_BOND_COUNT_TOOLTIP));
+             int_field(0, MAX_QUERY_RING_BOND_COUNT, RING_BOND_COUNT_TOOLTIP),
+             Field::ADVANCED_TAB);
     addField(Field::SMALLEST_RING_SIZE,
-             optional_int_field(0, MAX_QUERY_SMALLEST_RING_SIZE));
+             optional_int_field(0, MAX_QUERY_SMALLEST_RING_SIZE),
+             Field::ADVANCED_TAB);
 
     // the button tooltips are set in updateButtonsEnabled
     addField(Field::OK_BUTTON, no_value_field());
@@ -458,7 +453,7 @@ void EditAtomPropertiesViewModel::loadProperties(
 
 void EditAtomPropertiesViewModel::loadAtomFields(const AtomProperties& props)
 {
-    setFieldValue(Field::ATOM_ELEMENT, to_symbol(props.element));
+    setFieldValue(Field::ATOM_ELEMENT, element_to_symbol(props.element));
     setFieldValue(Field::ATOM_ISOTOPE, to_optional_int(props.isotope));
     setFieldValue(Field::ATOM_CHARGE, props.charge);
     setFieldValue(Field::ATOM_UNPAIRED_ELECTRONS,
@@ -475,10 +470,7 @@ void EditAtomPropertiesViewModel::loadQueryFields(
     // all other query types are reset to their defaults.
     std::string element_list;
     if (is_list_query_type(query_type)) {
-        std::vector<std::string> symbols;
-        std::transform(props.allowed_list.begin(), props.allowed_list.end(),
-                       std::back_inserter(symbols), to_symbol);
-        element_list = boost::algorithm::join(symbols, ", ");
+        element_list = join_element_symbols(props.allowed_list, ", ");
     }
     setFieldValue(Field::ELEMENT_LIST, element_list);
     auto wildcard =
@@ -486,7 +478,7 @@ void EditAtomPropertiesViewModel::loadQueryFields(
     setFieldValue(Field::WILDCARD, static_cast<int>(wildcard));
     setFieldValue(Field::QUERY_ELEMENT,
                   query_type == QueryType::SPECIFIC_ELEMENT
-                      ? to_symbol(props.element)
+                      ? element_to_symbol(props.element)
                       : std::string());
     setFieldValue(Field::RGROUP, query_type == QueryType::RGROUP
                                      ? static_cast<int>(props.r_group)
@@ -623,13 +615,13 @@ void EditAtomPropertiesViewModel::switchToAllowedList()
 void EditAtomPropertiesViewModel::selectAtomElementFromPeriodicTable(
     const Element element)
 {
-    setValue(Field::ATOM_ELEMENT, to_symbol(element));
+    setValue(Field::ATOM_ELEMENT, element_to_symbol(element));
 }
 
 bool EditAtomPropertiesViewModel::selectQueryElementFromPeriodicTable(
     const Element element)
 {
-    auto symbol = to_symbol(element);
+    auto symbol = element_to_symbol(element);
     if (getEnumValue<QueryType>(Field::QUERY_TYPE) ==
         QueryType::SPECIFIC_ELEMENT) {
         setValue(Field::QUERY_ELEMENT, symbol);
@@ -833,9 +825,7 @@ void EditAtomPropertiesViewModel::updateQueryFieldsEnabled()
     mutableField(Field::QUERY_UNPAIRED_ELECTRONS).enabled =
         enable_unpaired_electrons;
     mutableField(Field::ADVANCED_TAB).enabled = enable_advanced;
-    for (auto field : ADVANCED_FIELDS) {
-        mutableField(field).enabled = enable_advanced;
-    }
+    setChildFieldsEnabled(Field::ADVANCED_TAB, enable_advanced);
 }
 
 void EditAtomPropertiesViewModel::updateButtonsEnabled()

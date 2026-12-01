@@ -73,10 +73,23 @@ class CallbackValidator : public QValidator
  * widget. If a label is given, the label's enabled state and tooltip will match
  * the widget's.
  *
- * Widgets are updated with their signals blocked, so updates from the
- * ViewModel are never echoed back to the ViewModel. All connections are broken
- * when the binder is destroyed, so the binder must not outlive the ViewModel,
- * but it may outlive the widgets.
+ * Most widgets are updated with their signals blocked, so updates from the
+ * ViewModel aren't echoed back to the ViewModel. Line edits are the exception:
+ * QLineEdit shows and hides its clear button in response to its own
+ * textChanged signal, so blocking that signal would leave the clear button out
+ * of sync with the text. The resulting call to setValue is harmless since the
+ * ViewModel ignores values that match the field's current value.
+ *
+ * Lifetime requirements:
+ *   - The binder must not outlive the ViewModel, since the binder holds a raw
+ *     pointer to it.
+ *   - The bound widgets (and labels) must outlive the binder, or at least no
+ *     bound field may change after the widgets are destroyed. Updates are
+ *     applied through raw widget pointers whenever the ViewModel emits
+ *     fieldChanged, so a field change after a widget is destroyed would
+ *     access freed memory.
+ * All Qt and ViewModel connections are broken when the binder is destroyed,
+ * so neither the widgets nor the ViewModel will call into a destroyed binder.
  *
  * @tparam TField The enum class used to identify the ViewModel's fields
  */
@@ -108,8 +121,11 @@ template <typename TField> class ViewModelBinder
         // can't be used after the ViewModel is destroyed
         line_edit->setValidator(new CallbackValidator(validate, &m_context));
         addApplier(field, [line_edit, label](const FieldState& state) {
-            QSignalBlocker blocker(line_edit);
-            apply_widget_state(line_edit, state, label);
+            // Note that we intentionally don't block signals here. QLineEdit
+            // uses its own textChanged signal to show and hide the clear
+            // button, and the setValue call that textChanged triggers is a
+            // no-op since the text will match the field's value.
+            applyWidgetState(line_edit, state, label);
             auto text =
                 QString::fromStdString(std::get<std::string>(state.value));
             // avoid calling setText unnecessarily, since it resets the cursor
@@ -132,7 +148,7 @@ template <typename TField> class ViewModelBinder
     {
         addApplier(field, [spin_box, label](const FieldState& state) {
             QSignalBlocker blocker(spin_box);
-            apply_widget_state(spin_box, state, label);
+            applyWidgetState(spin_box, state, label);
             spin_box->setRange(state.minimum, state.maximum);
             auto value = std::get<int>(state.value);
             if (spin_box->value() != value) {
@@ -154,7 +170,7 @@ template <typename TField> class ViewModelBinder
     {
         addApplier(field, [spin_box, label](const FieldState& state) {
             QSignalBlocker blocker(spin_box);
-            apply_widget_state(spin_box, state, label);
+            applyWidgetState(spin_box, state, label);
             // note that BlankableSpinBox::setRange isn't virtual, so this must
             // be called using a BlankableSpinBox pointer
             spin_box->setRange(state.minimum, state.maximum);
@@ -180,8 +196,8 @@ template <typename TField> class ViewModelBinder
     {
         addApplier(field, [combo, label](const FieldState& state) {
             QSignalBlocker blocker(combo);
-            apply_widget_state(combo, state, label);
-            if (!combo_matches_choices(combo, state.choices)) {
+            applyWidgetState(combo, state, label);
+            if (!comboMatchesChoices(combo, state.choices)) {
                 combo->clear();
                 for (const auto& choice : state.choices) {
                     combo->addItem(QString::fromStdString(choice.label),
@@ -217,7 +233,7 @@ template <typename TField> class ViewModelBinder
         addApplier(field, [group](const FieldState& state) {
             for (auto* button : group->buttons()) {
                 QSignalBlocker blocker(button);
-                apply_widget_state(button, state, nullptr);
+                applyWidgetState(button, state, nullptr);
                 auto id = group->id(button);
                 for (const auto& choice : state.choices) {
                     if (choice.value == id && !choice.tooltip.empty()) {
@@ -281,7 +297,7 @@ template <typename TField> class ViewModelBinder
                          QLabel* const label = nullptr)
     {
         addApplier(field, [widget, label](const FieldState& state) {
-            apply_widget_state(widget, state, label);
+            applyWidgetState(widget, state, label);
         });
     }
 
@@ -320,8 +336,8 @@ template <typename TField> class ViewModelBinder
     /**
      * Update the enabled, visible, and tooltip state of the widget and label
      */
-    static void apply_widget_state(QWidget* const widget,
-                                   const FieldState& state, QLabel* const label)
+    static void applyWidgetState(QWidget* const widget, const FieldState& state,
+                                 QLabel* const label)
     {
         widget->setEnabled(state.enabled);
         // note that isHidden() only considers the widget's own visibility
@@ -340,8 +356,8 @@ template <typename TField> class ViewModelBinder
     /**
      * @return whether the combo box items already match the given choices
      */
-    static bool combo_matches_choices(const QComboBox* const combo,
-                                      const std::vector<Choice>& choices)
+    static bool comboMatchesChoices(const QComboBox* const combo,
+                                    const std::vector<Choice>& choices)
     {
         if (combo->count() != static_cast<int>(choices.size())) {
             return false;

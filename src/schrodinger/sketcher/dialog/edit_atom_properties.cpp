@@ -6,8 +6,8 @@
 
 #include "schrodinger/sketcher/molviewer/constants.h"
 #include "schrodinger/sketcher/ui/ui_edit_atom_properties.h"
+#include "schrodinger/sketcher/view_model/view_model_binder.h"
 #include "schrodinger/sketcher/widget/periodic_table_widget.h"
-#include "schrodinger/sketcher/widget/view_model_binder.h"
 
 namespace schrodinger
 {
@@ -19,7 +19,7 @@ using Field = EditAtomPropertiesField;
 /**
  * @return the int value used by the ViewModel for the given enum value
  */
-template <typename T> static int val(const T enum_value)
+template <typename T> static int to_int(const T enum_value)
 {
     return static_cast<int>(enum_value);
 }
@@ -50,12 +50,13 @@ void EditAtomPropertiesDialog::bindWidgets()
     m_binder = std::make_unique<ViewModelBinder<Field>>(m_view_model.get());
     auto& binder = *m_binder;
 
-    ui->set_as_group->setId(ui->set_as_atom_rb, val(AtomOrQuery::ATOM));
-    ui->set_as_group->setId(ui->set_as_query_rb, val(AtomOrQuery::QUERY));
+    ui->set_as_group->setId(ui->set_as_atom_rb, to_int(AtomOrQuery::ATOM));
+    ui->set_as_group->setId(ui->set_as_query_rb, to_int(AtomOrQuery::QUERY));
     binder.bind(Field::SET_AS, ui->set_as_group);
-    binder.bindStackedWidget(Field::SET_AS, ui->atom_query_stacked_wdg,
-                             {{val(AtomOrQuery::ATOM), ui->edit_atom_page},
-                              {val(AtomOrQuery::QUERY), ui->edit_query_page}});
+    binder.bindStackedWidget(
+        Field::SET_AS, ui->atom_query_stacked_wdg,
+        {{to_int(AtomOrQuery::ATOM), ui->edit_atom_page},
+         {to_int(AtomOrQuery::QUERY), ui->edit_query_page}});
 
     // the "Set as: Atom" page
     binder.bind(Field::ATOM_ELEMENT, ui->atom_element_le, ui->element_lbl);
@@ -73,12 +74,12 @@ void EditAtomPropertiesDialog::bindWidgets()
     binder.bind(Field::QUERY_TYPE, ui->query_type_combo, ui->query_type_lbl);
     binder.bindStackedWidget(
         Field::QUERY_TYPE, ui->query_type_stacked_widget,
-        {{val(QueryType::ALLOWED_LIST), ui->element_list_page},
-         {val(QueryType::NOT_ALLOWED_LIST), ui->element_list_page},
-         {val(QueryType::WILDCARD), ui->wildcard_page},
-         {val(QueryType::SPECIFIC_ELEMENT), ui->query_element_page},
-         {val(QueryType::RGROUP), ui->rgroup_page},
-         {val(QueryType::SMARTS), ui->smarts_query_page}});
+        {{to_int(QueryType::ALLOWED_LIST), ui->element_list_page},
+         {to_int(QueryType::NOT_ALLOWED_LIST), ui->element_list_page},
+         {to_int(QueryType::WILDCARD), ui->wildcard_page},
+         {to_int(QueryType::SPECIFIC_ELEMENT), ui->query_element_page},
+         {to_int(QueryType::RGROUP), ui->rgroup_page},
+         {to_int(QueryType::SMARTS), ui->smarts_query_page}});
     binder.bind(Field::ELEMENT_LIST, ui->element_list_le);
     binder.bind(Field::WILDCARD, ui->wildcard_combo);
     binder.bind(Field::QUERY_ELEMENT, ui->query_element_le);

@@ -1,4 +1,3 @@
-
 #define BOOST_TEST_MODULE test_edit_atom_properties
 
 #include <boost/test/unit_test.hpp>
@@ -10,6 +9,7 @@
 #include "../test_common.h"
 #include "schrodinger/sketcher/dialog/edit_atom_properties.h"
 #include "schrodinger/sketcher/ui/ui_edit_atom_properties.h"
+#include "schrodinger/sketcher/widget/periodic_table_widget.h"
 #include "schrodinger/sketcher/widget/widget_utils.h"
 
 BOOST_GLOBAL_FIXTURE(QApplicationRequiredFixture);
@@ -56,6 +56,21 @@ static void set_combo_enum(QComboBox* const combo, const T value)
 template <typename T> static T get_combo_enum(const QComboBox* const combo)
 {
     return static_cast<T>(combo->currentData().toInt());
+}
+
+/**
+ * Show the periodic table popup for the given button
+ * @return the periodic table widget
+ */
+static PeriodicTableWidget*
+show_periodic_table(const ToolButtonWithPopup* const button)
+{
+    auto* periodic_table =
+        qobject_cast<PeriodicTableWidget*>(button->getPopupWidget());
+    BOOST_REQUIRE(periodic_table != nullptr);
+    periodic_table->show();
+    BOOST_REQUIRE(periodic_table->isVisible());
+    return periodic_table;
 }
 
 /**
@@ -416,6 +431,66 @@ BOOST_AUTO_TEST_CASE(test_switchToAllowedList)
     BOOST_TEST(dialog.ui->query_type_stacked_widget->currentWidget() ==
                dialog.ui->element_list_page);
     BOOST_TEST(dialog.ui->element_list_le->text() == "N");
+}
+
+/**
+ * Make sure that selecting an element in the atom periodic table sets the atom
+ * element and closes the periodic table
+ */
+BOOST_AUTO_TEST_CASE(test_atom_periodic_table)
+{
+    auto undo_stack = QUndoStack();
+    auto mol_model = MolModel(&undo_stack);
+    import_mol_text(&mol_model, "C");
+    auto* atom = mol_model.getMol()->getAtomWithIdx(0);
+    auto dialog = TestDialog(atom, &mol_model);
+    auto* periodic_table =
+        show_periodic_table(dialog.ui->atom_periodic_table_btn);
+    emit periodic_table->elementSelected(Element::FE);
+    BOOST_TEST(dialog.ui->atom_element_le->text() == "Fe");
+    BOOST_TEST(!periodic_table->isVisible());
+    BOOST_TEST(dialog.getDialogSettings()->element == Element::FE);
+}
+
+/**
+ * Make sure that selecting an element in the query periodic table replaces a
+ * specific element and closes the periodic table, but appends to an allowed
+ * list and leaves the periodic table open
+ */
+BOOST_AUTO_TEST_CASE(test_query_periodic_table)
+{
+    auto undo_stack = QUndoStack();
+    auto mol_model = MolModel(&undo_stack);
+    import_mol_text(&mol_model, "C");
+    auto* atom = mol_model.getMol()->getAtomWithIdx(0);
+    auto dialog = TestDialog(atom, &mol_model);
+    dialog.ui->set_as_query_rb->click();
+    BOOST_TEST(get_combo_enum<QueryType>(dialog.ui->query_type_combo) ==
+               QueryType::SPECIFIC_ELEMENT);
+
+    // specific element
+    auto* periodic_table =
+        show_periodic_table(dialog.ui->query_periodic_table_btn);
+    emit periodic_table->elementSelected(Element::N);
+    BOOST_TEST(dialog.ui->query_element_le->text() == "N");
+    BOOST_TEST(!periodic_table->isVisible());
+
+    // allowed list
+    set_combo_enum(dialog.ui->query_type_combo, QueryType::ALLOWED_LIST);
+    BOOST_TEST(dialog.ui->element_list_le->text() == "N");
+    show_periodic_table(dialog.ui->query_periodic_table_btn);
+    emit periodic_table->elementSelected(Element::O);
+    BOOST_TEST(dialog.ui->element_list_le->text() == "N, O");
+    BOOST_TEST(periodic_table->isVisible());
+    emit periodic_table->elementSelected(Element::S);
+    BOOST_TEST(dialog.ui->element_list_le->text() == "N, O, S");
+    BOOST_TEST(periodic_table->isVisible());
+    auto props = dialog.getDialogSettings();
+    BOOST_REQUIRE(props->isQuery());
+    auto* query_props = static_cast<AtomQueryProperties*>(props.get());
+    BOOST_TEST(query_props->allowed_list ==
+               std::vector<Element>({Element::N, Element::O, Element::S}));
+    periodic_table->close();
 }
 
 /**

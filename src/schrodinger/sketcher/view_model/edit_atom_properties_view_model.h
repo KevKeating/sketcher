@@ -59,7 +59,9 @@ enum class EditAtomPropertiesField {
     QUERY_STEREO_TYPE,           // int, RDKit::StereoGroupType choices
     QUERY_STEREO_GROUP_ID,       // int
 
-    // fields on the Advanced tab of the query page
+    // fields on the Advanced tab of the query page. All fields on the tab must
+    // be added with ADVANCED_TAB as their parent so that they're disabled for
+    // SMARTS queries.
     ADVANCED_TAB,                // no value
     TOTAL_H_TYPE,                // int, QueryCount choices
     TOTAL_H_EXACT_VALUE,         // int
@@ -224,7 +226,8 @@ class SKETCHER_API EditAtomPropertiesViewModel
 
     /**
      * Update the enabled and visible state of the query fields based on the
-     * currently selected query type
+     * currently selected query type. For SMARTS queries, the Advanced tab and
+     * all of its child fields are disabled.
      */
     void updateQueryFieldsEnabled();
 

@@ -1,8 +1,10 @@
 #pragma once
 
 #include <algorithm>
+#include <exception>
 #include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <variant>
@@ -93,7 +95,10 @@ struct FieldState {
  * subclass so that it can be shared between different view implementations.
  *
  * Subclasses must:
- *   - call addField for every field in their constructor
+ *   - call addField for every field in their constructor, optionally
+ *     specifying a parent field (e.g. the tab that contains the field) so that
+ *     all of a parent's fields can be enabled or disabled together using
+ *     setChildFieldsEnabled
  *   - implement updateDerivedState to compute any state that depends on field
  *     values (e.g. enabled and visible states)
  *   - optionally implement onValueSet to respond to user edits (e.g.
@@ -123,6 +128,19 @@ template <typename TField> class AbstractViewModel
     const FieldState& getField(const TField field) const
     {
         return m_fields.at(field);
+    }
+
+    /**
+     * @return every field in the ViewModel, sorted by enum value
+     */
+    std::vector<TField> getFields() const
+    {
+        std::vector<TField> fields;
+        fields.reserve(m_fields.size());
+        for (const auto& [field, state] : m_fields) {
+            fields.push_back(field);
+        }
+        return fields;
     }
 
     /**
@@ -156,6 +174,14 @@ template <typename TField> class AbstractViewModel
     /**
      * Set the value of a field in response to the user editing it. Values
      * outside of the field's range will be clamped to the range.
+     *
+     * Setting a field to its current value is a no-op and emits nothing.
+     * However, if the given value is out of range and gets clamped to the
+     * field's current value, fieldChanged is still emitted for the field (even
+     * though its state hasn't changed) so that views showing the out-of-range
+     * value re-sync to the actual value. If this happens inside of an update,
+     * the signal is emitted when the outermost update finishes, along with the
+     * signals for all other changed fields.
      * @throw std::invalid_argument if the value is the wrong type for the
      * field or isn't one of the field's choices
      */
@@ -164,6 +190,9 @@ template <typename TField> class AbstractViewModel
         auto new_value = coerceValue(field, value);
         auto old_value = getField(field).value;
         if (new_value == old_value) {
+            if (new_value != value) {
+                requestResync(field);
+            }
             return;
         }
         update([&]() {
@@ -186,10 +215,56 @@ template <typename TField> class AbstractViewModel
     /**
      * Add a new field to the ViewModel. This should only be called from the
      * subclass constructor.
+     * @param field The field to add
+     * @param state The initial state of the field
+     * @param parent The field that contains this field, if any (e.g. the tab
+     * that the field's widget is on). Parent fields are only used to look up
+     * a parent's children (see getChildFields and setChildFieldsEnabled). Each
+     * child still has its own enabled and visible state, and the parent's
+     * state does not affect whether a child is active.
+     * @throw std::invalid_argument if the parent field hasn't been added yet
      */
-    void addField(const TField field, const FieldState& state)
+    void addField(const TField field, const FieldState& state,
+                  const std::optional<TField> parent = std::nullopt)
     {
+        if (parent.has_value() && !m_fields.count(*parent)) {
+            throw std::invalid_argument(
+                "Parent fields must be added before their children.");
+        }
         m_fields.insert_or_assign(field, state);
+        if (parent.has_value()) {
+            m_parents.insert_or_assign(field, *parent);
+        } else {
+            m_parents.erase(field);
+        }
+    }
+
+    /**
+     * @return all fields that were added with the specified field as their
+     * parent, sorted by enum value. Only direct children are included.
+     */
+    std::vector<TField> getChildFields(const TField parent) const
+    {
+        std::vector<TField> children;
+        for (const auto& [child, cur_parent] : m_parents) {
+            if (cur_parent == parent) {
+                children.push_back(child);
+            }
+        }
+        return children;
+    }
+
+    /**
+     * Set the enabled state of all children of the specified field. The
+     * parent's own state is not modified. Like mutableField, this may only be
+     * called inside of update or updateDerivedState.
+     * @throw std::logic_error if called outside of an update
+     */
+    void setChildFieldsEnabled(const TField parent, const bool enabled)
+    {
+        for (auto child : getChildFields(parent)) {
+            mutableField(child).enabled = enabled;
+        }
     }
 
     /**
@@ -197,22 +272,53 @@ template <typename TField> class AbstractViewModel
      * function has finished, updateDerivedState will be called and
      * fieldChanged will be emitted for each field whose state changed. Calls
      * may be nested, in which case derived state is updated and signals are
-     * emitted only once the outermost call finishes.
+     * emitted only once the outermost call finishes. The set of changed fields
+     * is determined before any signals are emitted, so a slot may safely
+     * trigger another update.
+     *
+     * If the function throws, derived state is still updated and signals are
+     * still emitted for any fields that the function modified before the
+     * exception is rethrown. An exception from the function takes precedence
+     * over an exception from updateDerivedState. In either case, the
+     * ViewModel remains usable afterwards.
      */
     template <typename TFunc> void update(TFunc&& func)
     {
-        const bool outermost = m_update_depth == 0;
-        if (outermost) {
-            m_snapshot = m_fields;
-        }
-        ++m_update_depth;
-        try {
+        if (m_update_depth > 0) {
+            // a nested update, so the outermost update will take care of
+            // updating derived state and emitting signals
+            UpdateDepthGuard guard(*this);
             func();
-        } catch (...) {
-            finishUpdate(outermost);
-            throw;
+            return;
         }
-        finishUpdate(outermost);
+
+        m_snapshot = m_fields;
+        std::exception_ptr exception;
+        std::vector<TField> changed_fields;
+        {
+            UpdateDepthGuard guard(*this);
+            try {
+                func();
+            } catch (...) {
+                exception = std::current_exception();
+            }
+            try {
+                updateDerivedState();
+            } catch (...) {
+                if (!exception) {
+                    exception = std::current_exception();
+                }
+            }
+            // determine which fields changed before emitting any signals in
+            // case a slot triggers another update
+            changed_fields = findChangedFields();
+        }
+        for (auto field : changed_fields) {
+            fieldChanged(field);
+        }
+        if (exception) {
+            std::rethrow_exception(exception);
+        }
     }
 
     /**
@@ -259,11 +365,77 @@ template <typename TField> class AbstractViewModel
     virtual void updateDerivedState() = 0;
 
   private:
+    /**
+     * A scope guard that marks the ViewModel as being inside of an update for
+     * the lifetime of the guard. When the outermost guard is destroyed, the
+     * update bookkeeping is cleared. This happens even if an exception is
+     * thrown, so the ViewModel is never left stuck inside of an update.
+     */
+    class UpdateDepthGuard
+    {
+      public:
+        explicit UpdateDepthGuard(AbstractViewModel& view_model) :
+            m_view_model(view_model)
+        {
+            ++m_view_model.m_update_depth;
+        }
+
+        ~UpdateDepthGuard()
+        {
+            --m_view_model.m_update_depth;
+            if (m_view_model.m_update_depth == 0) {
+                m_view_model.m_snapshot.clear();
+                m_view_model.m_resync_fields.clear();
+            }
+        }
+
+        UpdateDepthGuard(const UpdateDepthGuard&) = delete;
+        UpdateDepthGuard& operator=(const UpdateDepthGuard&) = delete;
+
+      private:
+        AbstractViewModel& m_view_model;
+    };
+
     std::map<TField, FieldState> m_fields;
+    // {child field: parent field} for every field that was added with a parent
+    std::map<TField, TField> m_parents;
     // the field states at the start of the outermost update, used to determine
     // which fields have changed
     std::map<TField, FieldState> m_snapshot;
+    // fields that must be emitted at the end of the current update even if
+    // their state hasn't changed (see setValue)
+    std::set<TField> m_resync_fields;
     int m_update_depth = 0;
+
+    /**
+     * Emit fieldChanged for a field whose state hasn't changed so that views
+     * re-sync to it. If we're inside of an update, the signal is deferred
+     * until the outermost update finishes.
+     */
+    void requestResync(const TField field)
+    {
+        if (m_update_depth > 0) {
+            m_resync_fields.insert(field);
+        } else {
+            fieldChanged(field);
+        }
+    }
+
+    /**
+     * @return all fields whose state differs from the snapshot taken at the
+     * start of the outermost update, as well as any fields that need to be
+     * re-synced, sorted by enum value
+     */
+    std::vector<TField> findChangedFields() const
+    {
+        std::vector<TField> changed_fields;
+        for (const auto& [field, state] : m_fields) {
+            if (state != m_snapshot.at(field) || m_resync_fields.count(field)) {
+                changed_fields.push_back(field);
+            }
+        }
+        return changed_fields;
+    }
 
     /**
      * Make sure that the value is the correct type for the field, and clamp
@@ -295,29 +467,6 @@ template <typename TField> class AbstractViewModel
             }
         }
         return value;
-    }
-
-    void finishUpdate(const bool outermost)
-    {
-        if (outermost) {
-            updateDerivedState();
-        }
-        --m_update_depth;
-        if (!outermost) {
-            return;
-        }
-        // determine which fields changed before emitting any signals in case a
-        // slot triggers another update
-        std::vector<TField> changed_fields;
-        for (const auto& [field, state] : m_fields) {
-            if (state != m_snapshot.at(field)) {
-                changed_fields.push_back(field);
-            }
-        }
-        m_snapshot.clear();
-        for (auto field : changed_fields) {
-            fieldChanged(field);
-        }
     }
 };
 
