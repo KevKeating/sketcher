@@ -11,6 +11,7 @@
 #include <rdkit/GraphMol/Atom.h>
 #include <rdkit/GraphMol/SmilesParse/SmilesParse.h>
 
+#include "schrodinger/sketcher/model/mol_model.h"
 #include "schrodinger/sketcher/molviewer/constants.h"
 #include "schrodinger/sketcher/rdkit/periodic_table.h"
 
@@ -342,8 +343,10 @@ template <typename T> struct is_optional<std::optional<T>> : std::true_type {
 };
 
 EditAtomPropertiesViewModel::EditAtomPropertiesViewModel(
-    const std::shared_ptr<const AbstractAtomProperties>& original_props) :
-    m_original_props(original_props)
+    const RDKit::Atom* const atom, MolModel* const mol_model) :
+    m_atom(atom),
+    m_mol_model(mol_model),
+    m_original_props(read_properties_from_atom(atom))
 {
     const auto max_stereo_group_id = static_cast<int>(MAX_STEREO_GROUP_ID);
     addField(Field::SET_AS, choice_field(SET_AS_CHOICES));
@@ -410,6 +413,13 @@ EditAtomPropertiesViewModel::EditAtomPropertiesViewModel(
 void EditAtomPropertiesViewModel::reset()
 {
     loadProperties(*m_original_props);
+}
+
+void EditAtomPropertiesViewModel::accept()
+{
+    auto props = getProperties();
+    auto [new_atom, maybe_enhanced_stereo] = create_atom_with_properties(props);
+    m_mol_model->mutateAtoms({m_atom}, *new_atom, maybe_enhanced_stereo);
 }
 
 void EditAtomPropertiesViewModel::loadProperties(

@@ -5,7 +5,6 @@
 #include <QToolButton>
 
 #include "schrodinger/sketcher/molviewer/constants.h"
-#include "schrodinger/sketcher/model/mol_model.h"
 #include "schrodinger/sketcher/ui/ui_edit_atom_properties.h"
 #include "schrodinger/sketcher/widget/periodic_table_widget.h"
 #include "schrodinger/sketcher/widget/view_model_binder.h"
@@ -28,14 +27,12 @@ template <typename T> static int val(const T enum_value)
 EditAtomPropertiesDialog::EditAtomPropertiesDialog(const RDKit::Atom* atom,
                                                    MolModel* const mol_model,
                                                    QWidget* parent) :
-    ModalDialog(parent),
-    m_atom(atom),
-    m_mol_model(mol_model)
+    ModalDialog(parent)
 {
     ui.reset(new Ui::EditAtomPropertiesDialog());
     setupDialogUI(*ui);
-    m_view_model = std::make_unique<EditAtomPropertiesViewModel>(
-        read_properties_from_atom(m_atom));
+    m_view_model =
+        std::make_unique<EditAtomPropertiesViewModel>(atom, mol_model);
 
     setUpPeriodicTableButtons();
     changeAllLineEditClearButtonIcons();
@@ -171,9 +168,7 @@ void EditAtomPropertiesDialog::changeAllLineEditClearButtonIcons()
 
 void EditAtomPropertiesDialog::accept()
 {
-    auto props = m_view_model->getProperties();
-    auto [new_atom, maybe_enhanced_stereo] = create_atom_with_properties(props);
-    m_mol_model->mutateAtoms({m_atom}, *new_atom, maybe_enhanced_stereo);
+    m_view_model->accept();
     QDialog::accept();
 }
 

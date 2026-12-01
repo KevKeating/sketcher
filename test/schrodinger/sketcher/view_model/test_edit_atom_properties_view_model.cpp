@@ -6,6 +6,11 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <QUndoStack>
+#include <rdkit/GraphMol/ROMol.h>
+
+#include "schrodinger/rdkit_extensions/convert.h"
+#include "schrodinger/sketcher/model/mol_model.h"
 #include "schrodinger/sketcher/view_model/edit_atom_properties_view_model.h"
 
 BOOST_TEST_DONT_PRINT_LOG_VALUE(std::optional<int>)
@@ -39,13 +44,61 @@ PRINT_ENUM(ValidationState)
 using Field = EditAtomPropertiesField;
 
 /**
- * Create a ViewModel for an atom with the given properties
+ * A fixture that provides a MolModel for the ViewModel to edit
  */
-static EditAtomPropertiesViewModel
-create_view_model(const std::shared_ptr<AbstractAtomProperties>& props)
-{
-    return EditAtomPropertiesViewModel(props);
-}
+struct MolModelFixture {
+    QUndoStack undo_stack;
+    MolModel mol_model{&undo_stack};
+
+    /**
+     * Add a new atom with the given properties to the MolModel
+     * @return the new atom
+     */
+    const RDKit::Atom*
+    add_atom(const std::shared_ptr<AbstractAtomProperties>& props)
+    {
+        mol_model.addAtom(Element::C, RDGeom::Point3D());
+        auto* atom = get_last_atom();
+        auto [new_atom, maybe_enhanced_stereo] =
+            create_atom_with_properties(props);
+        mol_model.mutateAtoms({atom}, *new_atom, maybe_enhanced_stereo);
+        atom = get_last_atom();
+        BOOST_REQUIRE(*read_properties_from_atom(atom) == *props);
+        return atom;
+    }
+
+    const RDKit::Atom* get_last_atom() const
+    {
+        auto* mol = mol_model.getMol();
+        return mol->getAtomWithIdx(mol->getNumAtoms() - 1);
+    }
+
+    /**
+     * Create a ViewModel for a new atom with the given properties
+     */
+    EditAtomPropertiesViewModel
+    create_view_model(const std::shared_ptr<AbstractAtomProperties>& props)
+    {
+        return EditAtomPropertiesViewModel(add_atom(props), &mol_model);
+    }
+
+    /**
+     * Add the given molecule to the MolModel and create a ViewModel for the
+     * specified atom of that molecule
+     */
+    EditAtomPropertiesViewModel
+    create_view_model_from_smiles(const std::string& smiles,
+                                  const unsigned int atom_idx)
+    {
+        auto num_atoms = mol_model.getMol()->getNumAtoms();
+        mol_model.addMol(*rdkit_extensions::to_rdkit(smiles));
+        auto* atom = mol_model.getMol()->getAtomWithIdx(num_atoms + atom_idx);
+        return EditAtomPropertiesViewModel(atom, &mol_model);
+    }
+};
+
+BOOST_FIXTURE_TEST_SUITE(test_edit_atom_properties_view_model_suite,
+                         MolModelFixture)
 
 static std::shared_ptr<AtomProperties> carbon()
 {
@@ -314,10 +367,9 @@ BOOST_AUTO_TEST_CASE(test_enhanced_stereo)
     BOOST_TEST(get_atom_props(no_stereo_view_model)->enhanced_stereo ==
                std::nullopt);
 
-    auto props = carbon();
-    props->enhanced_stereo =
-        EnhancedStereo(RDKit::StereoGroupType::STEREO_AND, 1);
-    auto view_model = create_view_model(props);
+    // enhanced stereo requires a stereocenter, so we can't use a lone carbon
+    auto view_model =
+        create_view_model_from_smiles("N[C@H](C)C(=O)O |&1:1|", 1);
     BOOST_TEST(view_model.isActive(Field::ATOM_STEREO_TYPE));
     BOOST_TEST(view_model.isActive(Field::ATOM_STEREO_GROUP_ID));
     BOOST_TEST(view_model.isActive(Field::QUERY_STEREO_TYPE));
@@ -580,6 +632,54 @@ BOOST_AUTO_TEST_CASE(test_tooltips)
     BOOST_TEST(set_as_choices[1].tooltip ==
                "Set General and/or Advanced properties (used for searching)");
 }
+
+/**
+ * Make sure that accept applies the current properties to the atom in the
+ * MolModel
+ */
+BOOST_AUTO_TEST_CASE(test_accept)
+{
+    auto view_model = create_view_model(carbon());
+    view_model.setValue(Field::ATOM_ELEMENT, std::string("N"));
+    view_model.setValue(Field::ATOM_CHARGE, 1);
+    auto expected_props = view_model.getProperties();
+    view_model.accept();
+    BOOST_TEST(mol_model.getMol()->getNumAtoms() == 1);
+    BOOST_TEST(*read_properties_from_atom(get_last_atom()) == *expected_props);
+
+    // make sure that query properties are applied as well
+    auto query_view_model = create_view_model(carbon());
+    set_enum(query_view_model, Field::SET_AS, AtomOrQuery::QUERY);
+    set_enum(query_view_model, Field::QUERY_TYPE, QueryType::ALLOWED_LIST);
+    query_view_model.setValue(Field::ELEMENT_LIST, std::string("C, N, O"));
+    expected_props = query_view_model.getProperties();
+    BOOST_REQUIRE(expected_props->isQuery());
+    query_view_model.accept();
+    BOOST_TEST(mol_model.getMol()->getNumAtoms() == 2);
+    BOOST_TEST(*read_properties_from_atom(get_last_atom()) == *expected_props);
+
+    // make sure that enhanced stereo is applied as well
+    auto stereo_view_model =
+        create_view_model_from_smiles("N[C@H](C)C(=O)O |&1:1|", 1);
+    set_enum(stereo_view_model, Field::ATOM_STEREO_TYPE,
+             RDKit::StereoGroupType::STEREO_OR);
+    stereo_view_model.setValue(Field::ATOM_STEREO_GROUP_ID, 3);
+    expected_props = stereo_view_model.getProperties();
+    stereo_view_model.accept();
+    // the stereocenter is the second atom of the five-atom molecule
+    auto* stereo_atom = mol_model.getMol()->getAtomWithIdx(3);
+    BOOST_TEST(*read_properties_from_atom(stereo_atom) == *expected_props);
+    BOOST_TEST(read_properties_from_atom(stereo_atom)->enhanced_stereo ==
+               EnhancedStereo(RDKit::StereoGroupType::STEREO_OR, 3));
+
+    // invalid properties should throw without modifying the atom
+    auto invalid_view_model = create_view_model(carbon());
+    invalid_view_model.setValue(Field::ATOM_ELEMENT, std::string("Qz"));
+    BOOST_CHECK_THROW(invalid_view_model.accept(), InvalidAtomPropertyError);
+    BOOST_TEST(*read_properties_from_atom(get_last_atom()) == *carbon());
+}
+
+BOOST_AUTO_TEST_SUITE_END()
 
 } // namespace sketcher
 } // namespace schrodinger

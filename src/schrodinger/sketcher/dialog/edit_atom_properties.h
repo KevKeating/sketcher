@@ -51,8 +51,6 @@ class SKETCHER_API EditAtomPropertiesDialog : public ModalDialog
 
   protected:
     std::unique_ptr<Ui::EditAtomPropertiesDialog> ui;
-    const RDKit::Atom* m_atom = nullptr;
-    MolModel* m_mol_model = nullptr;
     std::unique_ptr<EditAtomPropertiesViewModel> m_view_model;
     // this must be declared after m_view_model so that it's destroyed first
     std::unique_ptr<ViewModelBinder<EditAtomPropertiesField>> m_binder;

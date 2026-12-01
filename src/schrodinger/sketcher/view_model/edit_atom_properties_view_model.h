@@ -8,10 +8,17 @@
 #include "schrodinger/sketcher/rdkit/atom_properties.h"
 #include "schrodinger/sketcher/view_model/abstract_view_model.h"
 
+namespace RDKit
+{
+class Atom;
+}
+
 namespace schrodinger
 {
 namespace sketcher
 {
+
+class MolModel;
 
 /**
  * Whether the Edit Atom Properties dialog is editing a fixed-element atom or an
@@ -92,16 +99,26 @@ class SKETCHER_API EditAtomPropertiesViewModel
     using Field = EditAtomPropertiesField;
 
     /**
-     * @param original_props The properties of the atom being edited. These
-     * properties will be loaded on construction and whenever reset is called.
+     * @param atom The atom to be modified. The atom's current properties will
+     * be loaded on construction and whenever reset is called.
+     * @param mol_model The MolModel containing the atom
      */
-    explicit EditAtomPropertiesViewModel(
-        const std::shared_ptr<const AbstractAtomProperties>& original_props);
+    EditAtomPropertiesViewModel(const RDKit::Atom* const atom,
+                                MolModel* const mol_model);
 
     /**
      * Reset all fields back to the original properties
      */
     void reset();
+
+    /**
+     * Apply the properties currently specified by the fields to the atom. Note
+     * that this replaces the atom in the MolModel, so this method should be
+     * called at most once.
+     * @throw InvalidAtomPropertyError if the user has entered an invalid value,
+     * such as an invalid element or SMARTS query
+     */
+    void accept();
 
     /**
      * Load the specified atom or atom query properties into all fields
@@ -142,6 +159,8 @@ class SKETCHER_API EditAtomPropertiesViewModel
                                  const std::string& text) const override;
 
   protected:
+    const RDKit::Atom* m_atom = nullptr;
+    MolModel* m_mol_model = nullptr;
     std::shared_ptr<const AbstractAtomProperties> m_original_props;
     // whether the enhanced stereo fields are enabled, which is determined by
     // whether the most recently loaded properties contained enhanced stereo
