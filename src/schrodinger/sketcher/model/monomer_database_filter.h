@@ -326,7 +326,7 @@ class SKETCHER_API MonomerDatabaseFilter
 /**
  * @return a filter for exactly one polymer type with the given natural analog
  * and monomer type ANY.
- * 
+ *
  * @param polymer_type PEPTIDE or NUCLEIC_ACID
  * @param analog The natural analog filter
  * @param specific The natural analog if `analog` is SPECIFIC. It must be one
