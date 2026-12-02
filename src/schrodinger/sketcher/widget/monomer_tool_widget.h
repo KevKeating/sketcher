@@ -37,10 +37,9 @@ enum class MonomerDbPolymerType : unsigned;
 enum class MonomerToolType;
 enum class NaturalAnalogFilter;
 enum class NucleicAcidTool;
-class AminoAcidSymbolPopup;
 class CustomNucleotidePopup;
 class MonomerDatabasePopup;
-class NucleicAcidSymbolPopup;
+class MonomerSymbolPopup;
 class NucleotidePopup;
 
 /**
@@ -119,9 +118,9 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
     NucleotidePopup* m_rna_popup = nullptr;
     NucleotidePopup* m_dna_popup = nullptr;
     CustomNucleotidePopup* m_custom_nt_popup = nullptr;
-    std::unordered_map<QAbstractButton*, AminoAcidSymbolPopup*>
+    std::unordered_map<QAbstractButton*, MonomerSymbolPopup*>
         m_amino_acid_symbol_popups;
-    std::unordered_map<QAbstractButton*, NucleicAcidSymbolPopup*>
+    std::unordered_map<QAbstractButton*, MonomerSymbolPopup*>
         m_nucleic_acid_symbol_popups;
 
     /**

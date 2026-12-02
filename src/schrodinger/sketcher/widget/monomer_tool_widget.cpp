@@ -19,14 +19,13 @@
 #include "schrodinger/sketcher/rdkit/monomer_analog.h"
 #include "schrodinger/sketcher/sketcher_css_style.h"
 #include "schrodinger/sketcher/ui/ui_monomer_tool_widget.h"
-#include "schrodinger/sketcher/widget/amino_acid_symbol_popup.h"
 #include "schrodinger/sketcher/widget/custom_monomer_button.h"
 #include "schrodinger/sketcher/widget/custom_nucleotide_popup.h"
 #include "schrodinger/sketcher/widget/monomer_database_last_used_button.h"
 #include "schrodinger/sketcher/widget/monomer_database_popup.h"
 #include "schrodinger/sketcher/widget/tool_button_with_popup.h"
 #include "schrodinger/sketcher/widget/modular_tool_button.h"
-#include "schrodinger/sketcher/widget/nucleic_acid_symbol_popup.h"
+#include "schrodinger/sketcher/widget/monomer_symbol_popup.h"
 #include "schrodinger/sketcher/widget/nucleotide_popup.h"
 #include "schrodinger/sketcher/widget/widget_utils.h"
 
@@ -180,7 +179,7 @@ void MonomerToolWidget::buildMonomerSymbolPopups()
     // monomer has the same symbol as the core analog (causing it to override
     // the core monomer) but a different name. See updateMonomerSymbolPopups.
     const auto& db = rdkit_extensions::MonomerDatabase::instance();
-    auto add_popup = [this](QAbstractButton* button, auto* popup,
+    auto add_popup = [this](QAbstractButton* button, MonomerSymbolPopup* popup,
                             auto& popups) {
         auto* modular_btn = qobject_cast<ModularToolButton*>(button);
         Q_ASSERT_X(modular_btn, "MonomerToolWidget",
@@ -203,8 +202,9 @@ void MonomerToolWidget::buildMonomerSymbolPopups()
         }
         const auto& symbol = AMINO_ACID_TOOL_TO_RES_NAME.at(aa_tool);
         add_popup(button,
-                  new AminoAcidSymbolPopup(
-                      symbol, get_analog_symbols(analogs_by_aa, symbol), this),
+                  new MonomerSymbolPopup(
+                      MonomerToolType::AMINO_ACID, symbol,
+                      get_analog_symbols(analogs_by_aa, symbol), this),
                   m_amino_acid_symbol_popups);
     }
 
@@ -218,11 +218,11 @@ void MonomerToolWidget::buildMonomerSymbolPopups()
             continue;
         }
         const auto& symbol = res_it->second;
-        add_popup(
-            button,
-            new NucleicAcidSymbolPopup(
-                symbol, get_analogs_for_na_button(symbol, analogs_by_na), this),
-            m_nucleic_acid_symbol_popups);
+        add_popup(button,
+                  new MonomerSymbolPopup(
+                      MonomerToolType::NUCLEIC_ACID, symbol,
+                      get_analogs_for_na_button(symbol, analogs_by_na), this),
+                  m_nucleic_acid_symbol_popups);
     }
 }
 

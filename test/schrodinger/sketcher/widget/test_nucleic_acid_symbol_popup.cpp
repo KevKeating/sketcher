@@ -5,7 +5,7 @@
 #include "../test_common.h"
 #include "schrodinger/sketcher/model/sketcher_model.h"
 #include "schrodinger/sketcher/widget/monomer_tool_widget.h"
-#include "schrodinger/sketcher/widget/nucleic_acid_symbol_popup.h"
+#include "schrodinger/sketcher/widget/monomer_symbol_popup.h"
 
 BOOST_GLOBAL_FIXTURE(QApplicationRequiredFixture);
 
@@ -20,7 +20,7 @@ namespace sketcher
  */
 BOOST_AUTO_TEST_CASE(test_standard_only)
 {
-    NucleicAcidSymbolPopup popup("C", {});
+    MonomerSymbolPopup popup(MonomerToolType::NUCLEIC_ACID, "C", {});
     auto packets = popup.getButtonPackets();
     BOOST_TEST(packets.size() == 1);
     BOOST_TEST(popup.getSymbolForId(0).toStdString() == "C");
@@ -33,7 +33,7 @@ BOOST_AUTO_TEST_CASE(test_standard_only)
  */
 BOOST_AUTO_TEST_CASE(test_with_analogs)
 {
-    NucleicAcidSymbolPopup popup("C", {"5mC", "hC"});
+    MonomerSymbolPopup popup(MonomerToolType::NUCLEIC_ACID, "C", {"5mC", "hC"});
     auto packets = popup.getButtonPackets();
     BOOST_TEST(packets.size() == 3);
     BOOST_TEST(popup.getSymbolForId(0).toStdString() == "C");
@@ -50,7 +50,7 @@ BOOST_AUTO_TEST_CASE(test_with_analogs)
  */
 BOOST_AUTO_TEST_CASE(test_button_tooltips)
 {
-    NucleicAcidSymbolPopup popup("C", {"5mC"});
+    MonomerSymbolPopup popup(MonomerToolType::NUCLEIC_ACID, "C", {"5mC"});
     auto packets = popup.getButtonPackets();
     BOOST_REQUIRE(packets.size() == 2);
     BOOST_TEST(packets[0].button->toolTip().toStdString() == "Cytosine");
@@ -68,7 +68,7 @@ class MonomerToolWidgetForTest : public MonomerToolWidget
 };
 
 static std::vector<std::string>
-get_analog_symbols(const NucleicAcidSymbolPopup& popup)
+get_analog_symbols(const MonomerSymbolPopup& popup)
 {
     std::vector<std::string> symbols;
     for (const auto& packet : popup.getButtonPackets()) {
@@ -80,7 +80,7 @@ get_analog_symbols(const NucleicAcidSymbolPopup& popup)
     return symbols;
 }
 
-static NucleicAcidSymbolPopup*
+static MonomerSymbolPopup*
 find_popup_for_standard(const MonomerToolWidgetForTest& widget,
                         const std::string& standard_symbol)
 {

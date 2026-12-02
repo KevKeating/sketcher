@@ -13,6 +13,7 @@
 
 #include "schrodinger/rdkit_extensions/monomer_mol.h"
 #include "schrodinger/sketcher/model/sketcher_model.h"
+#include "schrodinger/sketcher/rdkit/monomer_analog.h"
 #include "schrodinger/sketcher/sketcher_css_style.h"
 
 namespace schrodinger
@@ -30,6 +31,10 @@ static constexpr QSize MONOMER_DB_ICON_SIZE{28, 26};
 static constexpr int MONOMER_DB_FOLDER_SIZE = 20;
 /// The pixel size of the symbol drawn in the Monomer Database entry's icon
 static constexpr int MONOMER_DB_ICON_FONT_PIXEL_SIZE = 10;
+/// The prefixes for the monomer buttons' object names, which are
+/// "<prefix>_<symbol>_btn"
+static const std::string AMINO_ACID_OBJECT_NAME_PREFIX = "analog";
+static const std::string NUCLEIC_ACID_OBJECT_NAME_PREFIX = "na_analog";
 
 /**
  * @return The icon for the Monomer Database entry: the Monomer Database
@@ -70,17 +75,20 @@ static MonomerDbPolymerType get_polymer_type(MonomerToolType page)
 }
 
 MonomerSymbolPopup::MonomerSymbolPopup(
-    MonomerToolType page, const std::string& object_name_prefix,
-    const std::string& standard_symbol,
-    const std::vector<std::string>& analog_symbols,
-    const std::string& natural_analog, QWidget* parent) :
+    MonomerToolType page, const std::string& standard_symbol,
+    const std::vector<std::string>& analog_symbols, QWidget* parent) :
     ModularPopup(parent),
     m_page(page),
     m_chain_type(page == MonomerToolType::AMINO_ACID
                      ? rdkit_extensions::ChainType::PEPTIDE
                      : rdkit_extensions::ChainType::RNA),
-    m_natural_analog(natural_analog)
+    m_natural_analog(page == MonomerToolType::AMINO_ACID
+                         ? standard_symbol
+                         : get_natural_analog_for_na_button(standard_symbol))
 {
+    const auto& object_name_prefix = page == MonomerToolType::AMINO_ACID
+                                         ? AMINO_ACID_OBJECT_NAME_PREFIX
+                                         : NUCLEIC_ACID_OBJECT_NAME_PREFIX;
     auto* layout = new QGridLayout(this);
     layout->setContentsMargins(2, 2, 2, 2);
     layout->setSpacing(0);

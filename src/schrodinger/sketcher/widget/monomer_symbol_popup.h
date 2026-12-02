@@ -41,6 +41,16 @@ class SKETCHER_API MonomerSymbolPopup : public ModularPopup
     Q_OBJECT
   public:
     /**
+     * @param page The side bar page that the popup's button is on
+     * @param standard_symbol The symbol of the button's standard monomer
+     * @param analog_symbols The symbols of the standard monomer's analogs
+     * @param parent The parent widget
+     */
+    MonomerSymbolPopup(MonomerToolType page, const std::string& standard_symbol,
+                       const std::vector<std::string>& analog_symbols,
+                       QWidget* parent = nullptr);
+
+    /**
      * @return The HELM symbol for the given button ID, or an empty string if
      * there's no such button
      */
@@ -85,23 +95,6 @@ class SKETCHER_API MonomerSymbolPopup : public ModularPopup
                                   const std::string& specific_analog);
 
   protected:
-    /**
-     * @param page The side bar page that the popup's button is on
-     * @param object_name_prefix The prefix for the monomer buttons' object
-     * names, which are "<object_name_prefix>_<symbol>_btn"
-     * @param standard_symbol The symbol of the button's standard monomer
-     * @param analog_symbols The symbols of the standard monomer's analogs
-     * @param natural_analog The natural analog that the Monomer Database entry
-     * filters by. This is normally the standard symbol, but it's R for dR.
-     * @param parent The parent widget
-     */
-    MonomerSymbolPopup(MonomerToolType page,
-                       const std::string& object_name_prefix,
-                       const std::string& standard_symbol,
-                       const std::vector<std::string>& analog_symbols,
-                       const std::string& natural_analog,
-                       QWidget* parent = nullptr);
-
     void generateButtonPackets() override;
     int getButtonIDToCheck() override;
 
@@ -118,6 +111,8 @@ class SKETCHER_API MonomerSymbolPopup : public ModularPopup
 
     MonomerToolType m_page;
     rdkit_extensions::ChainType m_chain_type;
+    /// The natural analog that the Monomer Database entry filters by. This is
+    /// normally the standard symbol, but it's R for dR.
     std::string m_natural_analog;
     std::unordered_map<int, rdkit_extensions::MonomerID> m_id_to_monomer;
     QToolButton* m_monomer_db_button = nullptr;
