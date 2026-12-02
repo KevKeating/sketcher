@@ -28,7 +28,7 @@ static constexpr QSize BUTTON_MIN_SIZE{32, 30};
 static constexpr QSize BUTTON_MAX_SIZE{32, 32};
 static constexpr QSize MONOMER_DB_ICON_SIZE{28, 26};
 /// The size of the folder in the Monomer Database entry's icon
-static constexpr int MONOMER_DB_FOLDER_SIZE = 20;
+static constexpr int MONOMER_DB_FOLDER_SIZE = 23;
 /// The pixel size of the symbol drawn in the Monomer Database entry's icon
 static constexpr int MONOMER_DB_ICON_FONT_PIXEL_SIZE = 10;
 /// The prefixes for the monomer buttons' object names, which are
@@ -53,7 +53,7 @@ static QIcon get_monomer_db_icon(const QString& symbol)
         0, MONOMER_DB_ICON_SIZE.height() - MONOMER_DB_FOLDER_SIZE,
         MONOMER_DB_FOLDER_SIZE, MONOMER_DB_FOLDER_SIZE);
     QIcon(MONOMER_DB_ICON_PATH).paint(&painter, folder_rect);
-    QFont font = QApplication::font();
+    QFont font = QFont(FONT_LIST);
     font.setPixelSize(MONOMER_DB_ICON_FONT_PIXEL_SIZE);
     font.setBold(true);
     painter.setFont(font);
