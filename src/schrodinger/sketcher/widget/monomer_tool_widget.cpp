@@ -148,24 +148,6 @@ MonomerToolWidget::MonomerToolWidget(QWidget* parent) :
 
 MonomerToolWidget::~MonomerToolWidget() = default;
 
-/**
- * @return The symbols of the monomers with the given natural analog, excluding
- * the natural analog itself
- */
-static std::vector<std::string>
-get_analog_symbols(const AnalogMap& analogs_by_natural_analog,
-                   const std::string& natural_analog)
-{
-    std::vector<std::string> symbols;
-    if (auto it = analogs_by_natural_analog.find(natural_analog);
-        it != analogs_by_natural_analog.end()) {
-        for (const auto& analog : it->second) {
-            symbols.push_back(analog.symbol.value_or(""));
-        }
-    }
-    return symbols;
-}
-
 void MonomerToolWidget::buildMonomerSymbolPopups()
 {
     // The unknown monomer buttons have no popups, since their monomers are in
@@ -204,7 +186,10 @@ void MonomerToolWidget::buildMonomerSymbolPopups()
         add_popup(button,
                   new MonomerSymbolPopup(
                       MonomerToolType::AMINO_ACID, symbol,
-                      get_analog_symbols(analogs_by_aa, symbol), this),
+                      get_analogs_for_button(
+                          symbol, rdkit_extensions::ChainType::PEPTIDE,
+                          analogs_by_aa),
+                      this),
                   m_amino_acid_symbol_popups);
     }
 
@@ -218,11 +203,14 @@ void MonomerToolWidget::buildMonomerSymbolPopups()
             continue;
         }
         const auto& symbol = res_it->second;
-        add_popup(button,
-                  new MonomerSymbolPopup(
-                      MonomerToolType::NUCLEIC_ACID, symbol,
-                      get_analogs_for_na_button(symbol, analogs_by_na), this),
-                  m_nucleic_acid_symbol_popups);
+        add_popup(
+            button,
+            new MonomerSymbolPopup(
+                MonomerToolType::NUCLEIC_ACID, symbol,
+                get_analogs_for_button(symbol, rdkit_extensions::ChainType::RNA,
+                                       analogs_by_na),
+                this),
+            m_nucleic_acid_symbol_popups);
     }
 }
 
@@ -231,19 +219,22 @@ void MonomerToolWidget::updateMonomerSymbolPopups()
     // The last-used database monomer may have a new name
     ui->monomer_db_last_used_btn->updateMonomerInfo();
 
-    // Read the table's monomers once for all of the popups
+    // Read the table's monomers and scan them once for all of the popups
     const auto& db = rdkit_extensions::MonomerDatabase::instance();
-    const auto table_monomers = get_monomer_database_table_monomers(
-        db.getCustomMonomers(), db.getCoreMonomers());
-    auto update_popups = [&table_monomers](auto& popups) {
+    const auto table_natural_analogs = get_polymer_types_and_natural_analogs(
+        get_monomer_database_table_monomers(db.getCustomMonomers(),
+                                            db.getCoreMonomers()));
+    auto update_popups = [&table_natural_analogs](auto& popups) {
         for (auto& [button, popup] : popups) {
-            popup->updateFromDatabase(table_monomers);
+            popup->updateFromDatabase(table_natural_analogs);
             auto* modular_btn = static_cast<ModularToolButton*>(button);
             // A button whose popup would be empty behaves like a button
             // without a popup. This also hides the popup if it's open.
             modular_btn->setPopupEnabled(!popup->isEmpty());
-            // The button copies its tooltip from the popup
-            modular_btn->updateButton();
+            // The button copies its tooltip from the popup, and the tooltip is
+            // all that a database change can change: the button's monomer, and
+            // so its text, icon and style sheet, never changes
+            modular_btn->updateToolTip();
         }
     };
     update_popups(m_amino_acid_symbol_popups);
@@ -644,14 +635,12 @@ void MonomerToolWidget::onMonomerDbLastUsedButtonClicked()
 }
 
 void MonomerToolWidget::onMonomerDatabaseRequested(
-    MonomerDbPolymerType polymer_type, NaturalAnalogFilter analog,
-    const std::string& specific_analog)
+    const MonomerDatabaseFilter& filter)
 {
     if (getModel() == nullptr) {
         return;
     }
-    getMonomerDatabasePopup()->showPopupWithFilter(
-        make_natural_analog_filter(polymer_type, analog, specific_analog));
+    getMonomerDatabasePopup()->showPopupWithFilter(filter);
 }
 
 MonomerDatabasePopup* MonomerToolWidget::getMonomerDatabasePopup()

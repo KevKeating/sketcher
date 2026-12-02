@@ -108,23 +108,34 @@ atoms_needing_mutation(const std::unordered_set<const RDKit::Atom*>& atoms,
 SKETCHER_API AnalogMap get_merged_na_analogs();
 
 /**
- * @return the natural analog that an NA button's monomers share: R for the dR
- * button (since dR has NATURAL_ANALOG=R), and the button's own symbol
- * otherwise
+ * @param symbol The symbol of a standard monomer button in the monomer tool
+ * widget
+ * @param chain_type The chain type of the button's monomer
+ * @return the natural analog that the button's monomers share. This is the
+ * button's own symbol, except for the nucleic acid dR button, which uses R
+ * (since dR has NATURAL_ANALOG=R). The exception never applies to peptides,
+ * where dR is D-arginine.
  */
 SKETCHER_API std::string
-get_natural_analog_for_na_button(const std::string& symbol);
+get_natural_analog_for_button(const std::string& symbol,
+                              rdkit_extensions::ChainType chain_type);
 
 /**
- * Build the analog symbol list for an NA button: the monomers keyed by the
- * button's natural analog (see get_natural_analog_for_na_button()) in
- * `analogs_by_na`, excluding the button's own symbol. For a button whose
- * natural analog isn't its own symbol (i.e. dR), that natural analog (R) comes
+ * Build the analog symbol list for a standard monomer button in the monomer
+ * tool widget: the monomers keyed by the button's natural analog (see
+ * get_natural_analog_for_button()) in `analogs_by_natural_analog`, excluding
+ * the button's own symbol. For a button whose natural analog isn't its own
+ * symbol (i.e. the nucleic acid dR button), that natural analog (R) comes
  * first.
+ * @param symbol The symbol of the button's standard monomer
+ * @param chain_type The chain type of the button's monomer
+ * @param analogs_by_natural_analog The monomers of that chain type keyed by
+ * natural analog, e.g. from MonomerDatabase::getCoreMonomersByNaturalAnalog()
  */
 SKETCHER_API std::vector<std::string>
-get_analogs_for_na_button(const std::string& symbol,
-                          const AnalogMap& analogs_by_na);
+get_analogs_for_button(const std::string& symbol,
+                       rdkit_extensions::ChainType chain_type,
+                       const AnalogMap& analogs_by_natural_analog);
 
 } // namespace sketcher
 } // namespace schrodinger

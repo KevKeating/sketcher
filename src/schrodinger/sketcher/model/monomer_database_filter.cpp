@@ -499,6 +499,22 @@ make_natural_analog_filter(MonomerDbPolymerType polymer_type,
     return filter;
 }
 
+std::set<PolymerTypeAndNaturalAnalog>
+get_polymer_types_and_natural_analogs(const std::vector<MonomerInfo>& monomers)
+{
+    // This mirrors MonomerDatabaseFilter::matches() for a SPECIFIC natural
+    // analog filter on a single polymer type
+    std::set<PolymerTypeAndNaturalAnalog> analogs;
+    for (const auto& info : monomers) {
+        auto polymer_type = get_monomer_db_polymer_type(info);
+        if (polymer_type != MonomerDbPolymerType::NONE &&
+            !has_no_natural_analog(info, polymer_type)) {
+            analogs.emplace(polymer_type, *info.natural_analog);
+        }
+    }
+    return analogs;
+}
+
 /**
  * @return the chain type of the given monomer, or std::nullopt if its polymer
  * type is missing or invalid

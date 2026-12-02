@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -27,14 +28,14 @@ enum class MonomerToolType;
  * the core monomers with that natural analog. Loading a custom monomer database
  * never adds, removes or reorders them. Their tooltips show the effective
  * (custom-first) definitions, since that's what gets drawn, so they follow the
- * database (see updateFromDatabase()).
+ * database. The tooltips are empty until updateFromDatabase() is first called.
  *
  * The popup also has a Monomer Database entry (`analog_monomer_db_btn`) after
  * the monomers. It isn't a selectable monomer: clicking it closes this popup
  * and emits monomerDatabaseRequested() to open the Monomer Database popup
  * filtered to this popup's polymer type and natural analog. The entry is only
  * shown when that filter matches at least one monomer in the Monomer Database
- * popup's table.
+ * popup's table, so it's hidden until updateFromDatabase() is first called.
  */
 class SKETCHER_API MonomerSymbolPopup : public ModularPopup
 {
@@ -58,22 +59,27 @@ class SKETCHER_API MonomerSymbolPopup : public ModularPopup
 
     /**
      * Update the monomers' tooltips from their effective (custom-first)
-     * definitions, and show the Monomer Database entry only if its filter
-     * matches any of the given monomers. If the popup is open, it's resized to
-     * fit.
+     * definitions, and show the Monomer Database entry only if its filter (see
+     * getMonomerDatabaseFilter()) matches any of the monomers in the Monomer
+     * Database popup's table. If the popup is open, it's resized to fit. This
+     * must be called once after construction, and again whenever the monomer
+     * database changes.
      *
      * Note that this never changes the popup's monomers or which one is
      * checked.
      *
-     * @param database_monomers The monomers in the Monomer Database popup's
-     * table, i.e. the result of get_monomer_database_table_monomers()
+     * @param table_natural_analogs The polymer types and natural analogs of
+     * the monomers in the Monomer Database popup's table, i.e.
+     * get_polymer_types_and_natural_analogs() of
+     * get_monomer_database_table_monomers()
      */
     void updateFromDatabase(
-        const std::vector<rdkit_extensions::MonomerInfo>& database_monomers);
+        const std::set<PolymerTypeAndNaturalAnalog>& table_natural_analogs);
 
     /**
      * @return The filter that the Monomer Database entry opens the Monomer
-     * Database popup with
+     * Database popup with, which matches this popup's polymer type and natural
+     * analog
      */
     MonomerDatabaseFilter getMonomerDatabaseFilter() const;
 
@@ -86,13 +92,11 @@ class SKETCHER_API MonomerSymbolPopup : public ModularPopup
 
   signals:
     /**
-     * Emitted when the user clicks the Monomer Database entry. The arguments
-     * are for make_natural_analog_filter(): this popup's polymer type, and its
-     * natural analog.
+     * Emitted when the user clicks the Monomer Database entry
+     * @param filter The filter to open the Monomer Database popup with, i.e.
+     * getMonomerDatabaseFilter()
      */
-    void monomerDatabaseRequested(MonomerDbPolymerType polymer_type,
-                                  NaturalAnalogFilter analog,
-                                  const std::string& specific_analog);
+    void monomerDatabaseRequested(const MonomerDatabaseFilter& filter);
 
   protected:
     void generateButtonPackets() override;
@@ -110,7 +114,6 @@ class SKETCHER_API MonomerSymbolPopup : public ModularPopup
     void onMonomerDatabaseButtonClicked();
 
     MonomerToolType m_page;
-    rdkit_extensions::ChainType m_chain_type;
     /// The natural analog that the Monomer Database entry filters by. This is
     /// normally the standard symbol, but it's R for dR.
     std::string m_natural_analog;

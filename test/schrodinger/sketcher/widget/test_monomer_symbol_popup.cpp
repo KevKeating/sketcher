@@ -1,9 +1,15 @@
 #define BOOST_TEST_MODULE Test_Sketcher
 #include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include <boost/test/unit_test.hpp>
 
 #include "../test_common.h"
+#include "schrodinger/rdkit_extensions/monomer_mol.h"
 #include "schrodinger/sketcher/model/sketcher_model.h"
+#include "schrodinger/sketcher/rdkit/monomer_analog.h"
 #include "schrodinger/sketcher/widget/monomer_tool_widget.h"
 #include "schrodinger/sketcher/widget/monomer_symbol_popup.h"
 
@@ -16,7 +22,9 @@ namespace sketcher
 
 /**
  * Construct with no analogs: only the standard base button is present at ID 0,
- * so the popup is empty until it offers the Monomer Database popup
+ * so the popup is empty until it offers the Monomer Database popup, which it
+ * does only if the Monomer Database popup's table has a monomer of the same
+ * polymer type with the popup's natural analog
  */
 BOOST_AUTO_TEST_CASE(test_standard_only)
 {
@@ -25,6 +33,14 @@ BOOST_AUTO_TEST_CASE(test_standard_only)
     BOOST_TEST(packets.size() == 1);
     BOOST_TEST(popup.getSymbolForId(0).toStdString() == "C");
     BOOST_TEST(popup.getSymbolForId(1).isEmpty());
+    BOOST_TEST(popup.isEmpty());
+
+    popup.updateFromDatabase({{MonomerDbPolymerType::PEPTIDE, "C"},
+                              {MonomerDbPolymerType::NUCLEIC_ACID, "A"}});
+    BOOST_TEST(popup.isEmpty());
+    popup.updateFromDatabase({{MonomerDbPolymerType::NUCLEIC_ACID, "C"}});
+    BOOST_TEST(!popup.isEmpty());
+    popup.updateFromDatabase({});
     BOOST_TEST(popup.isEmpty());
 }
 
@@ -46,11 +62,13 @@ BOOST_AUTO_TEST_CASE(test_with_analogs)
 /**
  * Each popup button's tooltip is the name of the monomer's effective database
  * definition, which feeds the toolbar tooltip via ModularPopup::getToolTip().
- * A monomer that isn't in the database falls back to its symbol.
+ * A monomer that isn't in the database falls back to its symbol. The tooltips
+ * are set by updateFromDatabase().
  */
 BOOST_AUTO_TEST_CASE(test_button_tooltips)
 {
     MonomerSymbolPopup popup(MonomerToolType::NUCLEIC_ACID, "C", {"5mC"});
+    popup.updateFromDatabase({});
     auto packets = popup.getButtonPackets();
     BOOST_REQUIRE(packets.size() == 2);
     BOOST_TEST(packets[0].button->toolTip().toStdString() == "Cytosine");
@@ -119,6 +137,52 @@ BOOST_AUTO_TEST_CASE(test_dr_popup_inherits_r_analogs)
     BOOST_TEST(!contains(dr_analogs, "dR"));
     // R's popup still shows dR (existing symmetric behavior).
     BOOST_TEST(contains(r_analogs, "dR"));
+}
+
+/**
+ * get_analogs_for_button() lists the monomers keyed by the button's natural
+ * analog, excluding the button's own symbol. The nucleic acid dR button uses
+ * R's monomers, with R first, but that never applies to peptides, where dR is
+ * D-arginine.
+ */
+BOOST_AUTO_TEST_CASE(test_get_analogs_for_button)
+{
+    using rdkit_extensions::ChainType;
+    auto make_analogs = [](std::vector<std::string> symbols) {
+        std::vector<rdkit_extensions::MonomerInfo> analogs;
+        for (auto& symbol : symbols) {
+            rdkit_extensions::MonomerInfo info;
+            info.symbol = std::move(symbol);
+            analogs.push_back(std::move(info));
+        }
+        return analogs;
+    };
+    const AnalogMap analogs_by_natural_analog{
+        {"R", make_analogs({"dR", "mR"})},
+        {"C", make_analogs({"dC", "aC"})},
+    };
+
+    BOOST_TEST(get_natural_analog_for_button("dR", ChainType::RNA) == "R");
+    BOOST_TEST(get_natural_analog_for_button("dR", ChainType::PEPTIDE) == "dR");
+    BOOST_TEST(get_natural_analog_for_button("C", ChainType::PEPTIDE) == "C");
+    BOOST_TEST(get_natural_analog_for_button("R", ChainType::RNA) == "R");
+
+    using Symbols = std::vector<std::string>;
+    BOOST_TEST(get_analogs_for_button("C", ChainType::PEPTIDE,
+                                      analogs_by_natural_analog) ==
+                   Symbols({"dC", "aC"}),
+               boost::test_tools::per_element());
+    BOOST_TEST(get_analogs_for_button("R", ChainType::RNA,
+                                      analogs_by_natural_analog) ==
+                   Symbols({"dR", "mR"}),
+               boost::test_tools::per_element());
+    BOOST_TEST(get_analogs_for_button("dR", ChainType::RNA,
+                                      analogs_by_natural_analog) ==
+                   Symbols({"R", "mR"}),
+               boost::test_tools::per_element());
+    BOOST_TEST(get_analogs_for_button("dR", ChainType::PEPTIDE,
+                                      analogs_by_natural_analog)
+                   .empty());
 }
 
 } // namespace sketcher

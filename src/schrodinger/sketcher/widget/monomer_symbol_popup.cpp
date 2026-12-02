@@ -1,7 +1,5 @@
 #include "schrodinger/sketcher/widget/monomer_symbol_popup.h"
 
-#include <algorithm>
-
 #include <QApplication>
 #include <QButtonGroup>
 #include <QFont>
@@ -31,10 +29,39 @@ static constexpr QSize MONOMER_DB_ICON_SIZE{28, 26};
 static constexpr int MONOMER_DB_FOLDER_SIZE = 23;
 /// The pixel size of the symbol drawn in the Monomer Database entry's icon
 static constexpr int MONOMER_DB_ICON_FONT_PIXEL_SIZE = 10;
-/// The prefixes for the monomer buttons' object names, which are
-/// "<prefix>_<symbol>_btn"
-static const std::string AMINO_ACID_OBJECT_NAME_PREFIX = "analog";
-static const std::string NUCLEIC_ACID_OBJECT_NAME_PREFIX = "na_analog";
+
+namespace
+{
+
+/**
+ * The settings that depend on the side bar page that a popup's button is on
+ */
+struct PageSettings {
+    /// The chain type of the popup's monomers
+    rdkit_extensions::ChainType chain_type;
+    /// The polymer type to filter the Monomer Database popup by
+    MonomerDbPolymerType polymer_type;
+    /// The prefix for the monomer buttons' object names, which are
+    /// "<prefix>_<symbol>_btn"
+    std::string object_name_prefix;
+};
+
+} // namespace
+
+/**
+ * @return The settings for a popup whose button is on the given page
+ */
+static const PageSettings& get_page_settings(MonomerToolType page)
+{
+    static const PageSettings AMINO_ACID_SETTINGS{
+        rdkit_extensions::ChainType::PEPTIDE, MonomerDbPolymerType::PEPTIDE,
+        "analog"};
+    static const PageSettings NUCLEIC_ACID_SETTINGS{
+        rdkit_extensions::ChainType::RNA, MonomerDbPolymerType::NUCLEIC_ACID,
+        "na_analog"};
+    return page == MonomerToolType::AMINO_ACID ? AMINO_ACID_SETTINGS
+                                               : NUCLEIC_ACID_SETTINGS;
+}
 
 /**
  * @return The icon for the Monomer Database entry: the Monomer Database
@@ -63,32 +90,15 @@ static QIcon get_monomer_db_icon(const QString& symbol)
     return QIcon(pixmap);
 }
 
-/**
- * @return The polymer type to filter the Monomer Database popup by for a
- * monomer on the given page
- */
-static MonomerDbPolymerType get_polymer_type(MonomerToolType page)
-{
-    return page == MonomerToolType::AMINO_ACID
-               ? MonomerDbPolymerType::PEPTIDE
-               : MonomerDbPolymerType::NUCLEIC_ACID;
-}
-
 MonomerSymbolPopup::MonomerSymbolPopup(
     MonomerToolType page, const std::string& standard_symbol,
     const std::vector<std::string>& analog_symbols, QWidget* parent) :
     ModularPopup(parent),
     m_page(page),
-    m_chain_type(page == MonomerToolType::AMINO_ACID
-                     ? rdkit_extensions::ChainType::PEPTIDE
-                     : rdkit_extensions::ChainType::RNA),
-    m_natural_analog(page == MonomerToolType::AMINO_ACID
-                         ? standard_symbol
-                         : get_natural_analog_for_na_button(standard_symbol))
+    m_natural_analog(get_natural_analog_for_button(
+        standard_symbol, get_page_settings(page).chain_type))
 {
-    const auto& object_name_prefix = page == MonomerToolType::AMINO_ACID
-                                         ? AMINO_ACID_OBJECT_NAME_PREFIX
-                                         : NUCLEIC_ACID_OBJECT_NAME_PREFIX;
+    const auto& settings = get_page_settings(page);
     auto* layout = new QGridLayout(this);
     layout->setContentsMargins(2, 2, 2, 2);
     layout->setSpacing(0);
@@ -103,12 +113,12 @@ MonomerSymbolPopup::MonomerSymbolPopup(
         button->setCheckable(true);
         button->setMinimumSize(BUTTON_MIN_SIZE);
         button->setMaximumSize(BUTTON_MAX_SIZE);
-        button->setObjectName(
-            QString::fromStdString(object_name_prefix + "_" + symbol + "_btn"));
+        button->setObjectName(QString::fromStdString(
+            settings.object_name_prefix + "_" + symbol + "_btn"));
         button->setStyleSheet(get_atom_element_or_monomer_style(symbol.size()));
         layout->addWidget(button, id / NUM_COLUMNS, id % NUM_COLUMNS);
         group->addButton(button);
-        m_id_to_monomer[id] = {symbol, m_chain_type};
+        m_id_to_monomer[id] = {symbol, settings.chain_type};
     }
 
     // The Monomer Database entry goes in its own row after the monomers. It
@@ -138,7 +148,7 @@ MonomerSymbolPopup::MonomerSymbolPopup(
 
     setStyleSheet(ATOM_ELEMENT_OR_MONOMER_STYLE);
     setButtonGroup(group);
-    updateToolTips();
+    // The monomers' tooltips are set by updateFromDatabase()
 }
 
 QString MonomerSymbolPopup::getSymbolForId(int id) const
@@ -151,14 +161,13 @@ QString MonomerSymbolPopup::getSymbolForId(int id) const
 }
 
 void MonomerSymbolPopup::updateFromDatabase(
-    const std::vector<rdkit_extensions::MonomerInfo>& database_monomers)
+    const std::set<PolymerTypeAndNaturalAnalog>& table_natural_analogs)
 {
     updateToolTips();
-    const auto filter = getMonomerDatabaseFilter();
-    const bool show_monomer_db_button =
-        std::ranges::any_of(database_monomers, [&filter](const auto& info) {
-            return filter.matches(info);
-        });
+    // This is equivalent to checking whether getMonomerDatabaseFilter()
+    // matches any of the table's monomers
+    const bool show_monomer_db_button = table_natural_analogs.contains(
+        {get_page_settings(m_page).polymer_type, m_natural_analog});
     if (show_monomer_db_button == m_monomer_db_button->isHidden()) {
         m_monomer_db_button->setHidden(!show_monomer_db_button);
         if (isVisible()) {
@@ -173,7 +182,7 @@ void MonomerSymbolPopup::updateFromDatabase(
 
 MonomerDatabaseFilter MonomerSymbolPopup::getMonomerDatabaseFilter() const
 {
-    return make_natural_analog_filter(get_polymer_type(m_page),
+    return make_natural_analog_filter(get_page_settings(m_page).polymer_type,
                                       NaturalAnalogFilter::SPECIFIC,
                                       m_natural_analog);
 }
@@ -202,9 +211,7 @@ void MonomerSymbolPopup::updateToolTips()
 void MonomerSymbolPopup::onMonomerDatabaseButtonClicked()
 {
     close();
-    emit monomerDatabaseRequested(get_polymer_type(m_page),
-                                  NaturalAnalogFilter::SPECIFIC,
-                                  m_natural_analog);
+    emit monomerDatabaseRequested(getMonomerDatabaseFilter());
 }
 
 void MonomerSymbolPopup::generateButtonPackets()
@@ -235,8 +242,8 @@ int MonomerSymbolPopup::getButtonIDToCheck()
                      .value<NucleicAcidMutation>()
                      .symbol;
     }
-    const rdkit_extensions::MonomerID selection{symbol.toStdString(),
-                                                m_chain_type};
+    const rdkit_extensions::MonomerID selection{
+        symbol.toStdString(), get_page_settings(m_page).chain_type};
     for (const auto& [id, monomer] : m_id_to_monomer) {
         if (monomer == selection) {
             return id;

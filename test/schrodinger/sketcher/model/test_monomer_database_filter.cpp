@@ -1,8 +1,10 @@
 #define BOOST_TEST_MODULE test_monomer_database_filter
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -199,6 +201,69 @@ BOOST_AUTO_TEST_CASE(test_get_monomer_database_table_monomers)
     table_monomers = get_monomer_database_table_monomers({}, core);
     BOOST_TEST(get_symbols(table_monomers) == core_only_expected,
                boost::test_tools::per_element());
+}
+
+/**
+ * get_polymer_types_and_natural_analogs() must agree with the natural analog
+ * filters that the long-press monomer popups use, for each monomer and for the
+ * whole list
+ */
+BOOST_AUTO_TEST_CASE(test_get_polymer_types_and_natural_analogs)
+{
+    std::vector<MonomerInfo> monomers{
+        make_monomer("pA", "PEPTIDE", "A"),
+        // X is the unknown amino acid, so this has no natural analog
+        make_monomer("pX", "PEPTIDE", "X"),
+        // N is asparagine for peptides, so this has a natural analog
+        make_monomer("dN", "PEPTIDE", "N"),
+        // N is the unknown nucleic acid, so this has no natural analog
+        make_monomer("rN", "RNA", "N"),
+        // X isn't special for nucleic acids
+        make_monomer("rX", "RNA", "X"),
+        make_monomer("sR", "RNA", "R"),
+        // CHEM monomers never have a natural analog
+        make_monomer("chem", "CHEM", "R"),
+        make_monomer("empty", "PEPTIDE", ""),
+        make_monomer("missing", "PEPTIDE"),
+        // monomers with an invalid or missing polymer type never match
+        make_monomer("bogus", "BOGUS", "C"),
+        make_monomer("noType", std::nullopt, "C"),
+    };
+
+    auto analogs = get_polymer_types_and_natural_analogs(monomers);
+    std::set<PolymerTypeAndNaturalAnalog> expected{
+        {PEPTIDE, "A"},
+        {PEPTIDE, "N"},
+        {NUCLEIC_ACID, "R"},
+        {NUCLEIC_ACID, "X"},
+    };
+    BOOST_TEST((analogs == expected));
+    BOOST_TEST(get_polymer_types_and_natural_analogs({}).empty());
+
+    for (auto polymer_type : {PEPTIDE, NUCLEIC_ACID}) {
+        for (const auto& analog :
+             MonomerDatabaseFilter(polymer_type).getNaturalAnalogChoices()) {
+            BOOST_TEST_CONTEXT("polymer_type=" << polymer_type
+                                               << ", analog=" << analog)
+            {
+                auto filter = make_natural_analog_filter(
+                    polymer_type, NaturalAnalogFilter::SPECIFIC, analog);
+                const PolymerTypeAndNaturalAnalog key{polymer_type, analog};
+                BOOST_TEST(
+                    analogs.contains(key) ==
+                    std::ranges::any_of(monomers, [&filter](const auto& info) {
+                        return filter.matches(info);
+                    }));
+                for (const auto& info : monomers) {
+                    BOOST_TEST_CONTEXT("symbol=" << info.symbol.value_or(""))
+                    {
+                        BOOST_TEST(get_polymer_types_and_natural_analogs({info})
+                                       .contains(key) == filter.matches(info));
+                    }
+                }
+            }
+        }
+    }
 }
 
 BOOST_DATA_TEST_CASE(
