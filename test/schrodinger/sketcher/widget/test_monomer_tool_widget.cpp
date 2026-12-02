@@ -288,9 +288,13 @@ BOOST_AUTO_TEST_CASE(monomer_db_entry_layout)
     // the entry is labeled with the popup's standard symbol
     BOOST_TEST((icon_image("cys_btn") != icon_image("gly_btn")));
     BOOST_TEST((icon_image("na_r_btn") != icon_image("na_dr_btn")));
-    BOOST_TEST(get_monomer_db_entry(*get_symbol_popup(widget, "cys_btn"))
-                   ->toolTip()
-                   .contains("Cys analogs"));
+    // the tooltip doesn't mention the polymer type, since it's clear from the
+    // popup
+    BOOST_TEST(
+        get_monomer_db_entry(*get_symbol_popup(widget, "cys_btn"))->toolTip() ==
+        "Monomer database: Cys analogs");
+    BOOST_TEST(get_monomer_db_entry(*get_symbol_popup(widget, "na_dr_btn"))
+                   ->toolTip() == "Monomer database: R analogs");
 
     // dR's monomers have the natural analog R
     BOOST_CHECK(

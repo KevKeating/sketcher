@@ -120,10 +120,13 @@ MonomerSymbolPopup::MonomerSymbolPopup(
     m_monomer_db_button->setIconSize(MONOMER_DB_ICON_SIZE);
     m_monomer_db_button->setIcon(
         get_monomer_db_icon(QString::fromStdString(standard_symbol)));
+    // the popup's page makes the polymer type clear, so the tooltip doesn't
+    // mention it
     m_monomer_db_button->setToolTip(
-        QString("Monomer Database: %1")
+        QString("Monomer database: %1")
             .arg(QString::fromStdString(
-                getMonomerDatabaseFilter().getDescription())));
+                getMonomerDatabaseFilter().getDescription(
+                    /* include_polymer_types = */ false))));
     const int monomer_db_row =
         (static_cast<int>(symbols.size()) + NUM_COLUMNS - 1) / NUM_COLUMNS;
     layout->addWidget(m_monomer_db_button, monomer_db_row, 0);

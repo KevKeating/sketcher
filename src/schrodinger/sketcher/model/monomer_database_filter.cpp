@@ -56,6 +56,11 @@ static char to_lower(char c)
     return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 }
 
+static char to_upper(char c)
+{
+    return static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+}
+
 static bool chars_equal_case_insensitive(char a, char b)
 {
     return to_lower(a) == to_lower(b);
@@ -396,43 +401,59 @@ bool MonomerDatabaseFilter::isFiltering() const
     return getNumFiltersApplied() > 0;
 }
 
-std::string MonomerDatabaseFilter::getDescription() const
+std::string
+MonomerDatabaseFilter::getDescription(bool include_polymer_types) const
 {
     auto monomer_type = getMonomerType();
     auto analog = getNaturalAnalog();
-    auto described_types = m_polymer_types;
-    if (monomer_type != MonomerTypeFilter::ANY ||
-        analog == NaturalAnalogFilter::ANY ||
-        analog == NaturalAnalogFilter::SPECIFIC) {
-        // these settings exclude all CHEM monomers, so don't mention them
-        described_types =
-            described_types & (MonomerDbPolymerType::PEPTIDE |
-                               MonomerDbPolymerType::NUCLEIC_ACID);
+    std::string description;
+    if (include_polymer_types) {
+        auto described_types = m_polymer_types;
+        if (monomer_type != MonomerTypeFilter::ANY ||
+            analog == NaturalAnalogFilter::ANY ||
+            analog == NaturalAnalogFilter::SPECIFIC) {
+            // these settings exclude all CHEM monomers, so don't mention them
+            described_types =
+                described_types & (MonomerDbPolymerType::PEPTIDE |
+                                   MonomerDbPolymerType::NUCLEIC_ACID);
+        }
+        description = get_polymer_types_description(described_types);
     }
-    auto description = get_polymer_types_description(described_types);
+    // append the given text, preceded by the separator unless the text starts
+    // the description
+    auto append = [&description](std::string_view separator,
+                                 const std::string& text) {
+        if (!description.empty()) {
+            description += separator;
+        }
+        description += text;
+    };
     if (monomer_type != MonomerTypeFilter::ANY) {
         auto monomer_type_text = get_monomer_type_text(monomer_type);
         std::ranges::transform(monomer_type_text, monomer_type_text.begin(),
                                to_lower);
-        description += ", " + monomer_type_text;
+        append(", ", monomer_type_text);
     }
     switch (analog) {
         case NaturalAnalogFilter::ANY_OR_NONE:
-            description += " monomers";
+            append(" ", "monomers");
             break;
         case NaturalAnalogFilter::ANY:
-            description += " monomers with any natural analog";
+            append(" ", "monomers with any natural analog");
             break;
         case NaturalAnalogFilter::NONE:
-            description += " monomers with no natural analog";
+            append(" ", "monomers with no natural analog");
             break;
         case NaturalAnalogFilter::SPECIFIC:
-            description +=
-                ", " +
-                get_specific_analog_description(getNaturalAnalogPolymerType(),
-                                                m_specific_natural_analog) +
-                " analogs";
+            append(", ", get_specific_analog_description(
+                             getNaturalAnalogPolymerType(),
+                             m_specific_natural_analog) +
+                             " analogs");
             break;
+    }
+    // the description always starts with a capital letter
+    if (!description.empty()) {
+        description[0] = to_upper(description[0]);
     }
     return description;
 }

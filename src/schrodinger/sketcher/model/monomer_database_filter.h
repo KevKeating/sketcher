@@ -288,10 +288,13 @@ class SKETCHER_API MonomerDatabaseFilter
     bool isFiltering() const;
 
     /**
-     * @return a description of the monomers that this filter shows, e.g.
-     * "Peptide, backbone, Cys analogs"
+     * Describe the monomers that this filter shows
+     * @param include_polymer_types Whether to describe the polymer types. If
+     * false, the description omits them, e.g. "Backbone, Cys analogs". This is
+     * useful when the polymer type is clear from context.
+     * @return the description, e.g. "Peptide, backbone, Cys analogs"
      */
-    std::string getDescription() const;
+    std::string getDescription(bool include_polymer_types = true) const;
 
     /**
      * @return whether the given monomer passes this filter

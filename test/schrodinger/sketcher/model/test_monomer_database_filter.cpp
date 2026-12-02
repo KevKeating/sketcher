@@ -735,6 +735,8 @@ struct DescriptionCase {
     NaturalAnalogFilter analog;
     std::string specific;
     std::string description;
+    // the description when the polymer types are omitted
+    std::string description_without_polymer_types;
 };
 
 std::ostream& operator<<(std::ostream& os, const DescriptionCase& desc_case)
@@ -745,40 +747,46 @@ std::ostream& operator<<(std::ostream& os, const DescriptionCase& desc_case)
 
 static const std::vector<DescriptionCase> DESCRIPTION_CASES{
     {PEPTIDE, MonomerTypeFilter::ANY, NaturalAnalogFilter::ANY_OR_NONE, "",
-     "Peptide monomers"},
+     "Peptide monomers", "Monomers"},
     {NUCLEIC_ACID, MonomerTypeFilter::ANY, NaturalAnalogFilter::ANY_OR_NONE, "",
-     "Nucleic acid monomers"},
+     "Nucleic acid monomers", "Monomers"},
     {CHEM, MonomerTypeFilter::ANY, NaturalAnalogFilter::ANY_OR_NONE, "",
-     "Structure monomers"},
+     "Structure monomers", "Monomers"},
     {PEPTIDE | CHEM, MonomerTypeFilter::ANY, NaturalAnalogFilter::ANY_OR_NONE,
-     "", "Peptide or structure monomers"},
+     "", "Peptide or structure monomers", "Monomers"},
     {NUCLEIC_ACID | CHEM, MonomerTypeFilter::ANY,
-     NaturalAnalogFilter::ANY_OR_NONE, "",
-     "Nucleic acid or structure monomers"},
+     NaturalAnalogFilter::ANY_OR_NONE, "", "Nucleic acid or structure monomers",
+     "Monomers"},
     {PEPTIDE | NUCLEIC_ACID, MonomerTypeFilter::ANY,
-     NaturalAnalogFilter::ANY_OR_NONE, "", "Peptide or nucleic acid monomers"},
+     NaturalAnalogFilter::ANY_OR_NONE, "", "Peptide or nucleic acid monomers",
+     "Monomers"},
     {PolymerType::ALL, MonomerTypeFilter::ANY, NaturalAnalogFilter::ANY_OR_NONE,
-     "", "All monomers"},
+     "", "All monomers", "Monomers"},
     {PEPTIDE, MonomerTypeFilter::TERMINAL, NaturalAnalogFilter::ANY_OR_NONE, "",
-     "Peptide, terminal monomers"},
+     "Peptide, terminal monomers", "Terminal monomers"},
     {PEPTIDE, MonomerTypeFilter::ANY, NaturalAnalogFilter::SPECIFIC, "C",
-     "Peptide, Cys analogs"},
+     "Peptide, Cys analogs", "Cys analogs"},
     {PEPTIDE, MonomerTypeFilter::BACKBONE, NaturalAnalogFilter::SPECIFIC, "C",
-     "Peptide, backbone, Cys analogs"},
+     "Peptide, backbone, Cys analogs", "Backbone, Cys analogs"},
     {NUCLEIC_ACID, MonomerTypeFilter::ANY, NaturalAnalogFilter::SPECIFIC, "A",
-     "Nucleic acid, A analogs"},
+     "Nucleic acid, A analogs", "A analogs"},
     {PEPTIDE | CHEM, MonomerTypeFilter::TERMINAL,
-     NaturalAnalogFilter::ANY_OR_NONE, "", "Peptide, terminal monomers"},
+     NaturalAnalogFilter::ANY_OR_NONE, "", "Peptide, terminal monomers",
+     "Terminal monomers"},
     {PEPTIDE | CHEM, MonomerTypeFilter::ANY, NaturalAnalogFilter::SPECIFIC, "C",
-     "Peptide, Cys analogs"},
+     "Peptide, Cys analogs", "Cys analogs"},
     {PEPTIDE, MonomerTypeFilter::ANY, NaturalAnalogFilter::NONE, "",
-     "Peptide monomers with no natural analog"},
+     "Peptide monomers with no natural analog",
+     "Monomers with no natural analog"},
     {PEPTIDE | CHEM, MonomerTypeFilter::ANY, NaturalAnalogFilter::NONE, "",
-     "Peptide or structure monomers with no natural analog"},
+     "Peptide or structure monomers with no natural analog",
+     "Monomers with no natural analog"},
     {PEPTIDE, MonomerTypeFilter::TERMINAL, NaturalAnalogFilter::NONE, "",
-     "Peptide, terminal monomers with no natural analog"},
+     "Peptide, terminal monomers with no natural analog",
+     "Terminal monomers with no natural analog"},
     {PEPTIDE, MonomerTypeFilter::ANY, NaturalAnalogFilter::ANY, "",
-     "Peptide monomers with any natural analog"},
+     "Peptide monomers with any natural analog",
+     "Monomers with any natural analog"},
 };
 
 BOOST_DATA_TEST_CASE(test_count_and_description,
@@ -790,6 +798,8 @@ BOOST_DATA_TEST_CASE(test_count_and_description,
         filter.setNaturalAnalog(desc_case.analog, desc_case.specific);
     }
     BOOST_TEST(filter.getDescription() == desc_case.description);
+    BOOST_TEST(filter.getDescription(/* include_polymer_types = */ false) ==
+               desc_case.description_without_polymer_types);
 
     bool polymer_type_filtered = desc_case.polymer_types != PolymerType::ALL;
     bool monomer_type_filtered =
