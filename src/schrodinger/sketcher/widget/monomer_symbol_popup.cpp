@@ -140,12 +140,12 @@ QString MonomerSymbolPopup::getSymbolForId(int id) const
 }
 
 void MonomerSymbolPopup::updateFromDatabase(
-    const std::vector<rdkit_extensions::MonomerInfo>& table_monomers)
+    const std::vector<rdkit_extensions::MonomerInfo>& database_monomers)
 {
     updateToolTips();
     const auto filter = getMonomerDatabaseFilter();
     const bool show_monomer_db_button =
-        std::ranges::any_of(table_monomers, [&filter](const auto& info) {
+        std::ranges::any_of(database_monomers, [&filter](const auto& info) {
             return filter.matches(info);
         });
     if (show_monomer_db_button == m_monomer_db_button->isHidden()) {
@@ -177,7 +177,8 @@ void MonomerSymbolPopup::updateToolTips()
     const auto& db = rdkit_extensions::MonomerDatabase::instance();
     for (const auto& [id, monomer] : m_id_to_monomer) {
         // getMonomerInfo prefers a custom monomer over a core monomer with the
-        // same symbol and chain type, which matches what gets drawn
+        // same symbol and chain type, which matches what would get drawn in the
+        // scene
         auto info = db.getMonomerInfo(monomer.symbol, monomer.chain_type);
         auto name = info.name.value_or("");
         if (auto* button = m_group->button(id)) {

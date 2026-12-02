@@ -55,11 +55,11 @@ class SKETCHER_API MonomerSymbolPopup : public ModularPopup
      * Note that this never changes the popup's monomers or which one is
      * checked.
      *
-     * @param table_monomers The monomers in the Monomer Database popup's table,
-     * i.e. the result of get_monomer_database_table_monomers()
+     * @param database_monomers The monomers in the Monomer Database popup's
+     * table, i.e. the result of get_monomer_database_table_monomers()
      */
     void updateFromDatabase(
-        const std::vector<rdkit_extensions::MonomerInfo>& table_monomers);
+        const std::vector<rdkit_extensions::MonomerInfo>& database_monomers);
 
     /**
      * @return The filter that the Monomer Database entry opens the Monomer

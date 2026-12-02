@@ -176,8 +176,9 @@ void MonomerToolWidget::buildMonomerSymbolPopups()
     ui->na_n_btn->setToolTip("Unknown");
 
     // Each popup lists core monomers only, so its monomers are fixed. Loading a
-    // custom database only changes their tooltips (see
-    // updateMonomerSymbolPopups).
+    // custom database can change an analog's tooltip, though, if a custom
+    // monomer has the same symbol as the core analog (causing it to override
+    // the core monomer) but a different name. See updateMonomerSymbolPopups.
     const auto& db = rdkit_extensions::MonomerDatabase::instance();
     auto add_popup = [this](QAbstractButton* button, auto* popup,
                             auto& popups) {
