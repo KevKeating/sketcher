@@ -64,7 +64,6 @@ class ToyViewModel final : public AbstractViewModel<ToyField>
 {
   public:
     using AbstractViewModel::addField;
-    using AbstractViewModel::getChildFields;
     using AbstractViewModel::mutableField;
     using AbstractViewModel::setChildFieldsEnabled;
     using AbstractViewModel::setFieldValue;

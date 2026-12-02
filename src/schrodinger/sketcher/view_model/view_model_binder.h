@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <QAbstractButton>
 #include <QButtonGroup>
@@ -120,7 +121,7 @@ template <typename TField> class ViewModelBinder
         // parent the validator to the context object so that the validator
         // can't be used after the ViewModel is destroyed
         line_edit->setValidator(new CallbackValidator(validate, &m_context));
-        addApplier(field, [line_edit, label](const FieldState& state) {
+        auto applier = [line_edit, label](const FieldState& state) {
             // Note that we intentionally don't block signals here. QLineEdit
             // uses its own textChanged signal to show and hide the clear
             // button, and the setValue call that textChanged triggers is a
@@ -133,7 +134,8 @@ template <typename TField> class ViewModelBinder
             if (line_edit->text() != text) {
                 line_edit->setText(text);
             }
-        });
+        };
+        addApplier(field, {line_edit, label}, applier);
         QObject::connect(line_edit, &QLineEdit::textChanged, &m_context,
                          [view_model, field](const QString& text) {
                              view_model->setValue(field, text.toStdString());
@@ -146,7 +148,7 @@ template <typename TField> class ViewModelBinder
     void bind(const TField field, QSpinBox* const spin_box,
               QLabel* const label = nullptr)
     {
-        addApplier(field, [spin_box, label](const FieldState& state) {
+        auto applier = [spin_box, label](const FieldState& state) {
             QSignalBlocker blocker(spin_box);
             applyWidgetState(spin_box, state, label);
             spin_box->setRange(state.minimum, state.maximum);
@@ -154,7 +156,8 @@ template <typename TField> class ViewModelBinder
             if (spin_box->value() != value) {
                 spin_box->setValue(value);
             }
-        });
+        };
+        addApplier(field, {spin_box, label}, applier);
         auto* view_model = m_view_model;
         QObject::connect(spin_box, &QSpinBox::valueChanged, &m_context,
                          [view_model, field](const int value) {
@@ -168,7 +171,7 @@ template <typename TField> class ViewModelBinder
     void bind(const TField field, BlankableSpinBox* const spin_box,
               QLabel* const label = nullptr)
     {
-        addApplier(field, [spin_box, label](const FieldState& state) {
+        auto applier = [spin_box, label](const FieldState& state) {
             QSignalBlocker blocker(spin_box);
             applyWidgetState(spin_box, state, label);
             // note that BlankableSpinBox::setRange isn't virtual, so this must
@@ -178,7 +181,8 @@ template <typename TField> class ViewModelBinder
             if (spin_box->optionalValue() != value) {
                 spin_box->setOptionalValue(value);
             }
-        });
+        };
+        addApplier(field, {spin_box, label}, applier);
         auto* view_model = m_view_model;
         QObject::connect(spin_box, &QSpinBox::valueChanged, &m_context,
                          [view_model, field, spin_box]() {
@@ -194,7 +198,7 @@ template <typename TField> class ViewModelBinder
     void bind(const TField field, QComboBox* const combo,
               QLabel* const label = nullptr)
     {
-        addApplier(field, [combo, label](const FieldState& state) {
+        auto applier = [combo, label](const FieldState& state) {
             QSignalBlocker blocker(combo);
             applyWidgetState(combo, state, label);
             if (!comboMatchesChoices(combo, state.choices)) {
@@ -211,7 +215,8 @@ template <typename TField> class ViewModelBinder
                 }
             }
             combo->setCurrentIndex(combo->findData(std::get<int>(state.value)));
-        });
+        };
+        addApplier(field, {combo, label}, applier);
         auto* view_model = m_view_model;
         QObject::connect(combo, &QComboBox::currentIndexChanged, &m_context,
                          [view_model, field, combo](const int index) {
@@ -230,7 +235,8 @@ template <typename TField> class ViewModelBinder
      */
     void bind(const TField field, QButtonGroup* const group)
     {
-        addApplier(field, [group](const FieldState& state) {
+        auto buttons = group->buttons();
+        auto applier = [group](const FieldState& state) {
             for (auto* button : group->buttons()) {
                 QSignalBlocker blocker(button);
                 applyWidgetState(button, state, nullptr);
@@ -247,7 +253,8 @@ template <typename TField> class ViewModelBinder
                 QSignalBlocker blocker(button);
                 button->setChecked(true);
             }
-        });
+        };
+        addApplier(field, {buttons.begin(), buttons.end()}, applier);
         auto* view_model = m_view_model;
         QObject::connect(group, &QButtonGroup::idClicked, &m_context,
                          [view_model, field](const int id) {
@@ -264,12 +271,13 @@ template <typename TField> class ViewModelBinder
                            QStackedWidget* const stacked_widget,
                            const std::map<int, QWidget*>& pages)
     {
-        addApplier(field, [stacked_widget, pages](const FieldState& state) {
+        auto applier = [stacked_widget, pages](const FieldState& state) {
             auto page = pages.find(std::get<int>(state.value));
             if (page != pages.end()) {
                 stacked_widget->setCurrentWidget(page->second);
             }
-        });
+        };
+        addApplier(field, {}, applier);
     }
 
     /**
@@ -279,14 +287,15 @@ template <typename TField> class ViewModelBinder
     void bindTab(const TField field, QTabWidget* const tab_widget,
                  QWidget* const tab)
     {
-        addApplier(field, [tab_widget, tab](const FieldState& state) {
+        auto applier = [tab_widget, tab](const FieldState& state) {
             auto index = tab_widget->indexOf(tab);
             tab->setEnabled(state.enabled);
             tab_widget->setTabEnabled(index, state.enabled);
             tab_widget->setTabVisible(index, state.visible);
             tab_widget->setTabToolTip(index,
                                       QString::fromStdString(state.tooltip));
-        });
+        };
+        addApplier(field, {tab}, applier);
     }
 
     /**
@@ -296,9 +305,26 @@ template <typename TField> class ViewModelBinder
     void bindWidgetState(const TField field, QWidget* const widget,
                          QLabel* const label = nullptr)
     {
-        addApplier(field, [widget, label](const FieldState& state) {
+        auto applier = [widget, label](const FieldState& state) {
             applyWidgetState(widget, state, label);
-        });
+        };
+        addApplier(field, {widget, label}, applier);
+    }
+
+    /**
+     * @return all widgets whose state is bound to the specified field, in the
+     * order that they were bound. This includes labels, the buttons of a button
+     * group, and tabs, but not stacked widgets, since bindStackedWidget only
+     * changes the current page.
+     */
+    std::vector<QWidget*> getBoundWidgets(const TField field) const
+    {
+        std::vector<QWidget*> widgets;
+        auto [begin, end] = m_bound_widgets.equal_range(field);
+        for (auto it = begin; it != end; ++it) {
+            widgets.push_back(it->second);
+        }
+        return widgets;
     }
 
   protected:
@@ -309,15 +335,26 @@ template <typename TField> class ViewModelBinder
     // connections are broken when the binder is destroyed
     QObject m_context;
     std::multimap<TField, Applier> m_appliers;
+    // {field: widget} for every widget whose state is bound to a field
+    std::multimap<TField, QWidget*> m_bound_widgets;
     boost::signals2::scoped_connection m_connection;
 
     /**
      * Store the applier for future updates and immediately apply the current
      * state of the field
+     * @param widgets The widgets whose state the applier sets, which will be
+     * returned by getBoundWidgets. Null pointers (e.g. an omitted label) are
+     * ignored.
      */
-    void addApplier(const TField field, const Applier& applier)
+    void addApplier(const TField field, const std::vector<QWidget*>& widgets,
+                    const Applier& applier)
     {
         m_appliers.emplace(field, applier);
+        for (auto* widget : widgets) {
+            if (widget != nullptr) {
+                m_bound_widgets.emplace(field, widget);
+            }
+        }
         applier(m_view_model->getField(field));
     }
 

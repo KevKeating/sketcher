@@ -394,6 +394,47 @@ BOOST_AUTO_TEST_CASE(test_bindWidgetState)
 }
 
 /**
+ * Make sure that getBoundWidgets reports the widgets, labels, buttons, and tabs
+ * bound to each field, but not stacked widgets
+ */
+BOOST_AUTO_TEST_CASE(test_getBoundWidgets)
+{
+    QSpinBox spin_box;
+    QLabel label;
+    QWidget parent;
+    QButtonGroup group;
+    auto* button_one = new QRadioButton(&parent);
+    auto* button_two = new QRadioButton(&parent);
+    group.addButton(button_one, 1);
+    group.addButton(button_two, 2);
+    QTabWidget tab_widget;
+    auto* tab = new QWidget();
+    tab_widget.addTab(tab, "Tab");
+    QStackedWidget stacked_widget;
+    auto* page = new QWidget();
+    stacked_widget.addWidget(page);
+    QPushButton button;
+
+    BOOST_TEST(binder->getBoundWidgets(ToyField::NUMBER).empty());
+    binder->bind(ToyField::NUMBER, &spin_box, &label);
+    binder->bind(ToyField::CHOICE, &group);
+    binder->bindStackedWidget(ToyField::CHOICE, &stacked_widget, {{1, page}});
+    binder->bindTab(ToyField::TAB, &tab_widget, tab);
+    // a label is optional
+    binder->bindWidgetState(ToyField::BUTTON, &button);
+
+    BOOST_TEST((binder->getBoundWidgets(ToyField::NUMBER) ==
+                std::vector<QWidget*>{&spin_box, &label}));
+    BOOST_TEST((binder->getBoundWidgets(ToyField::CHOICE) ==
+                std::vector<QWidget*>{button_one, button_two}));
+    BOOST_TEST(
+        (binder->getBoundWidgets(ToyField::TAB) == std::vector<QWidget*>{tab}));
+    BOOST_TEST((binder->getBoundWidgets(ToyField::BUTTON) ==
+                std::vector<QWidget*>{&button}));
+    BOOST_TEST(binder->getBoundWidgets(ToyField::TEXT).empty());
+}
+
+/**
  * Make sure that a widget showing an out-of-range value is re-synced when the
  * ViewModel clamps the value back to the field's current value
  */

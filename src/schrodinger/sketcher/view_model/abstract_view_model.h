@@ -172,6 +172,21 @@ template <typename TField> class AbstractViewModel
     }
 
     /**
+     * @return all fields that were added with the specified field as their
+     * parent, sorted by enum value. Only direct children are included.
+     */
+    std::vector<TField> getChildFields(const TField parent) const
+    {
+        std::vector<TField> children;
+        for (const auto& [child, cur_parent] : m_parents) {
+            if (cur_parent == parent) {
+                children.push_back(child);
+            }
+        }
+        return children;
+    }
+
+    /**
      * Set the value of a field in response to the user editing it. Values
      * outside of the field's range will be clamped to the range.
      *
@@ -237,21 +252,6 @@ template <typename TField> class AbstractViewModel
         } else {
             m_parents.erase(field);
         }
-    }
-
-    /**
-     * @return all fields that were added with the specified field as their
-     * parent, sorted by enum value. Only direct children are included.
-     */
-    std::vector<TField> getChildFields(const TField parent) const
-    {
-        std::vector<TField> children;
-        for (const auto& [child, cur_parent] : m_parents) {
-            if (cur_parent == parent) {
-                children.push_back(child);
-            }
-        }
-        return children;
     }
 
     /**

@@ -1,14 +1,19 @@
 #define BOOST_TEST_MODULE test_edit_atom_properties
 
+#include <algorithm>
+#include <map>
+
 #include <boost/test/unit_test.hpp>
 
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QPushButton>
 #include <QValidator>
 
 #include "../test_common.h"
 #include "schrodinger/sketcher/dialog/edit_atom_properties.h"
 #include "schrodinger/sketcher/ui/ui_edit_atom_properties.h"
+#include "schrodinger/sketcher/view_model/view_model_binder.h"
 #include "schrodinger/sketcher/widget/periodic_table_widget.h"
 #include "schrodinger/sketcher/widget/widget_utils.h"
 
@@ -32,6 +37,7 @@ class TestDialog : public EditAtomPropertiesDialog
 {
   public:
     using EditAtomPropertiesDialog::EditAtomPropertiesDialog;
+    using EditAtomPropertiesDialog::m_binder;
     using EditAtomPropertiesDialog::m_view_model;
     using EditAtomPropertiesDialog::ui;
 
@@ -383,6 +389,93 @@ BOOST_AUTO_TEST_CASE(test_widget_states)
     BOOST_TEST(dialog.ui->atom_element_le->text() == "C");
     BOOST_TEST(dialog.ui->smarts_query_le->text().isEmpty());
     BOOST_TEST(!ok_btn->isEnabled());
+}
+
+/**
+ * Make sure that the Advanced tab's widgets and the ADVANCED_TAB child fields
+ * correspond exactly. Otherwise, the ViewModel wouldn't ignore the Advanced tab
+ * values for SMARTS queries, or it would ignore values from other tabs. This
+ * checks that:
+ *   - every widget on the Advanced tab is bound only to fields that were added
+ *     with ADVANCED_TAB as their parent
+ *   - every child field of ADVANCED_TAB is bound only to widgets on the
+ *     Advanced tab
+ */
+BOOST_AUTO_TEST_CASE(test_advanced_tab_fields)
+{
+    auto undo_stack = QUndoStack();
+    auto mol_model = MolModel(&undo_stack);
+    import_mol_text(&mol_model, "C");
+    auto* atom = mol_model.getMol()->getAtomWithIdx(0);
+    auto dialog = TestDialog(atom, &mol_model);
+    using Field = EditAtomPropertiesField;
+    auto& view_model = *dialog.m_view_model;
+    auto& binder = *dialog.m_binder;
+    auto* advanced_tab = dialog.ui->advanced_tab;
+    auto child_fields = view_model.getChildFields(Field::ADVANCED_TAB);
+    BOOST_TEST(!child_fields.empty());
+    auto is_child_field = [&child_fields](const Field field) {
+        return std::find(child_fields.begin(), child_fields.end(), field) !=
+               child_fields.end();
+    };
+
+    // {widget: field} for every bound widget in the dialog
+    std::multimap<const QWidget*, Field> widget_to_field;
+    for (auto field : view_model.getFields()) {
+        for (auto* widget : binder.getBoundWidgets(field)) {
+            widget_to_field.emplace(widget, field);
+        }
+    }
+
+    for (auto field : child_fields) {
+        BOOST_TEST_CONTEXT("field " << static_cast<int>(field))
+        {
+            auto widgets = binder.getBoundWidgets(field);
+            BOOST_TEST(!widgets.empty());
+            for (auto* widget : widgets) {
+                BOOST_TEST_CONTEXT(widget->objectName().toStdString())
+                {
+                    BOOST_TEST(advanced_tab->isAncestorOf(widget));
+                }
+            }
+        }
+    }
+
+    // @return whether any ancestor of the widget below the Advanced tab is
+    // bound, in which case the widget is an internal part of the bound widget
+    // (e.g. the line edit of a spin box)
+    auto has_bound_ancestor = [&](const QWidget* widget) {
+        for (auto* ancestor = widget->parentWidget();
+             ancestor != nullptr && ancestor != advanced_tab;
+             ancestor = ancestor->parentWidget()) {
+            if (widget_to_field.count(ancestor)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // @return whether the widget is a plain container or decoration, which
+    // doesn't need to be bound
+    auto is_container = [](const QWidget* widget) {
+        auto* meta_object = widget->metaObject();
+        return meta_object == &QWidget::staticMetaObject ||
+               meta_object == &QFrame::staticMetaObject;
+    };
+    for (auto* widget : advanced_tab->findChildren<QWidget*>()) {
+        if (has_bound_ancestor(widget) || is_container(widget)) {
+            continue;
+        }
+        BOOST_TEST_CONTEXT(widget->objectName().toStdString())
+        {
+            auto [begin, end] = widget_to_field.equal_range(widget);
+            BOOST_TEST((begin != end));
+            for (auto it = begin; it != end; ++it) {
+                BOOST_TEST_INFO("bound to field "
+                                << static_cast<int>(it->second));
+                BOOST_TEST(is_child_field(it->second));
+            }
+        }
+    }
 }
 
 /**
