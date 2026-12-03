@@ -124,8 +124,10 @@ test('SKETCH-2827: the popup opens from its button and closes with the x, Close,
     close: () => clickWidget(page, 'monomer_db_close_link'),
     button: () => clickWidget(page, 'monomer_db_btn'),
     outside: async () => {
+      // the top bar, to the right of the popup
       const view = await requireRect(page, 'widget:view');
-      await mouseClick(page, view.x + view.width / 2, view.y - 10);
+      const popup = await requireRect(page, 'widget:monomer_db_popup');
+      await mouseClick(page, popup.x + popup.width + 20, view.y - 10);
     },
   };
   for (const [name, close] of Object.entries(closers)) {
