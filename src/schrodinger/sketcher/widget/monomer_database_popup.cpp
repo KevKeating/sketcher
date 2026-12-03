@@ -45,9 +45,10 @@ static const QString UPDATE_DATABASE_TEXT = "Update Database...";
 /// structure is rendered at this size and then scaled to fit the preview.
 static const QSize PREVIEW_SIZE(240, 240);
 /// The largest scale to render a structure at, so that small structures aren't
-/// blown up to fill the preview. With the Scene's 50 pixel bonds, this gives
-/// bonds of about 37 pixels at the full preview size.
-static constexpr qreal PREVIEW_MAX_SCALE = 0.75;
+/// blown up to fill the preview. This limit helps to prevent, e.g., the
+/// C-terminal amine from looking wildly out of proportion relative to the
+/// non-natural analogs.
+static constexpr qreal PREVIEW_MAX_SCALE = 1.25;
 
 /**
  * @return An image of the given SMILES as-is, i.e. with any capping groups and
