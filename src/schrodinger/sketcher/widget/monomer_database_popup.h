@@ -57,10 +57,10 @@ class SketcherModel;
  * current page's database monomer, there's no canvas selection, and that
  * monomer is in the table.
  *
- * The right-hand pane describes the filter and shows the structure of the
- * preview row: the selected row if there is one, otherwise the table's current
- * row. The structure is the monomer's SMILES from the database, as stored, so
- * any capping groups and atom-map numbers are shown.
+ * The right-hand pane describes the filter and shows the atomistic structure of
+ * the relevant monomer: the selected row if there is one, otherwise the table's
+ * current row. The structure is the monomer's SMILES from the database, as
+ * stored, so any capping groups and atom-map numbers are shown.
  */
 class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
 {
@@ -150,8 +150,8 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
     /**
      * Resize the popup to fit next to the anchor inside the bounds, and move it
      * there. The table and the structure preview shrink to keep the popup
-     * inside the bounds, down to the popup's minimum size. The preview keeps
-     * the structure's aspect ratio. If the minimum size doesn't fit, the
+     * inside the bounds, down to the popup's minimum size. The preview always
+     * keeps the structure's aspect ratio. If the minimum size doesn't fit, the
      * popup's top-left corner is kept inside the bounds.
      *
      * The popup calls this when it opens and whenever its screen's available
@@ -203,7 +203,7 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
 
     /**
      * Re-run the filter and sort, then update the table and the widgets that
-     * depend on the filter (the filter button, the Type column and the
+     * depend on the filter (the filter button, the Type column, and the
      * description)
      */
     void refilter();
