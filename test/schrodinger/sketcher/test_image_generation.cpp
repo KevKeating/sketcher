@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <rdkit/GraphMol/GraphMol.h>
+#include <QFont>
 #include <QGraphicsItem>
 #include <QGraphicsSimpleTextItem>
 #include <QList>
@@ -29,6 +30,7 @@
 #include "schrodinger/sketcher/molviewer/scene.h"
 #include "schrodinger/sketcher/molviewer/abstract_atom_or_monomer_item.h"
 #include "schrodinger/sketcher/molviewer/abstract_bond_or_connector_item.h"
+#include "schrodinger/sketcher/molviewer/constants.h"
 #include "schrodinger/sketcher/molviewer/coord_utils.h"
 #include "schrodinger/sketcher/molviewer/monomer_attachment_point_labels.h"
 #include "shared_test_helpers.h"
@@ -289,6 +291,14 @@ BOOST_AUTO_TEST_CASE(test_highlighting)
 
 BOOST_AUTO_TEST_CASE(test_atom_label_halo_color_and_opacity)
 {
+    // SVG text elements list all of FONT_LIST in their font-family attribute,
+    // but QSvgRenderer doesn't parse the comma-separated list and instead
+    // treats the whole string as a single family name.  Since no font has that
+    // name, Qt falls back to the platform's default font, which is much wider
+    // than Arimo on Linux (DejaVu Sans), so the rendered labels wouldn't match
+    // the label sizes used for the highlighting.  This substitution makes
+    // QSvgRenderer use the same font as the rest of the Sketcher.
+    QFont::insertSubstitutions(FONT_LIST.join(","), FONT_LIST);
     for (const auto* smiles : {"O", "N", "S", "[O-]", "[Mg+2]", "[Ne]"}) {
         for (int font_size : {18, 36}) {
             for (bool svg : {false, true}) {
