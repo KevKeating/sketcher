@@ -268,9 +268,9 @@ void AtomItem::updateHighlightingPaths()
         }
         return;
     }
-    // there are additional components to the label, so we use a rounded
-    // rectangle large enough to cover everything.  The main label and the H
-    // label use the full-size font, so they get the full margin.  All other
+    // There are additional components to the label, so we use a rounded
+    // rectangle large enough to cover everything. The main label and the H
+    // label use the full-size font, so they get the full margin. All other
     // components use smaller fonts, so they get a smaller margin.
     auto add_margin = [](const QRectF& rect, const qreal margin) {
         return rect.adjusted(-margin, -margin, margin, margin);
