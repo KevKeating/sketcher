@@ -116,9 +116,14 @@ async function callBridge(page, name, arg) {
  *   "atom:<index>"         an atom, by 0-based index into the molecule
  *   "bond:<index>"         a bond, by 0-based index into the molecule
  *   "menu:<name or text>"  a row of an already-open context menu
+ *   "table_row:<objectName>:<row>"
+ *                          a row of a visible table, scrolled into view, with
+ *                          its "cells" (visible columns' text), "selected"
+ *                          and "current" state
  *   A widget whose text the user can read also reports "text" — a caption, a
  *   combo box's current item, or a line edit's or spin box's contents — and a
- *   button also reports "checked" and "toolTip".
+ *   button also reports "checked" and "toolTip". A table reports "rowCount",
+ *   its visible column "headers", "selectedRow" and "currentRow" (-1 for none).
  */
 export async function getRect(page, selector) {
   const encoded = await callBridge(page, '_sketcher_get_rect', selector);
@@ -202,7 +207,7 @@ export async function loadStructure(page, text) {
  * @param {import('@playwright/test').Page} page
  * @param {string} format - a key of Module.Format, e.g. "MDL_MOLV3000"
  */
-async function getExportedText(page, format) {
+export async function getExportedText(page, format) {
   return page.evaluate((name) => Module.sketcher_export_text(Module.Format[name]), format);
 }
 
@@ -608,6 +613,10 @@ export async function openContextMenu(page, selector, ...path) {
  * is. Everything else, popup widgets included, gets a real mouse event.
  *
  * Throws if no action matches or the match is disabled.
+ *
+ * Many menu actions that open a dialog are connected with a queued connection
+ * (SKETCH-2653), so the dialog may not be showing yet when this returns. Wait
+ * for it, e.g. with expectDialog(), before querying its widgets.
  *
  * @param {import('@playwright/test').Page} page
  * @param {string} nameOrText - objectName, or the row's visible text

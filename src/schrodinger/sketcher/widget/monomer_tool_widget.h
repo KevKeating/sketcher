@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
@@ -32,9 +33,11 @@ namespace sketcher
 {
 
 enum class AminoAcidTool;
+enum class MonomerToolType;
 enum class NucleicAcidTool;
 class AminoAcidSymbolPopup;
 class CustomNucleotidePopup;
+class MonomerDatabasePopup;
 class NucleicAcidSymbolPopup;
 class NucleotidePopup;
 
@@ -52,6 +55,37 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
     void updateCheckedButton() override;
     void updateWidgetsEnabled() override;
     std::unordered_set<QAbstractButton*> getCheckableButtons() override;
+
+    /**
+     * Activate a database monomer, or use it to mutate the canvas selection.
+     * The side-bar page switches to match the monomer: PEPTIDE monomers use
+     * the amino acid page, RNA monomers use the nucleic acid page, and CHEM
+     * monomers use chem_page. The monomer becomes that page's last-used
+     * database monomer.
+     *  - Without a canvas selection, the monomer becomes the active draw tool,
+     *    and so the page's last monomeric draw tool.
+     *  - With a canvas selection, the selected monomers of a matching type are
+     *    mutated, and the draw tool is left unchanged.
+     * Either way, the page's AMINO_ACID_TOOL or NUCLEIC_ACID_TOOL is left
+     * alone, so it still names the page's last standard monomer button.
+     *
+     * @param monomer The database monomer. Nothing happens if its symbol is
+     * empty.
+     * @param chem_page The page to use for a CHEM monomer, which belongs on
+     * either page. Defaults to the current page (MONOMER_TOOL_TYPE). Pass it
+     * when restoring a page's monomer before the model has switched to that
+     * page.
+     */
+    void activateMonomerDbMonomer(
+        const rdkit_extensions::MonomerID& monomer,
+        std::optional<MonomerToolType> chem_page = std::nullopt);
+
+    /**
+     * Set whether the Monomer Database popup's Load Database... (or Update
+     * Database...) link is visible. This applies even if the popup hasn't
+     * been created yet.
+     */
+    void setLoadMonomerDatabaseVisible(bool visible);
 
   protected:
     /** Rebuild monomer analog popups from the current monomer database. */
@@ -94,13 +128,23 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
     void onNucleicAcidClicked(QAbstractButton* button);
 
     /**
-     * Activate the remembered database monomer from either unclassified
-     * button.
+     * Respond to the user clicking the Monomer Database button by showing the
+     * Monomer Database popup, or by closing it if it's already open
      */
-    void activateMonomerDbMonomer(QAbstractButton* button);
+    void onMonomerDbButtonClicked();
 
-    rdkit_extensions::MonomerID
-    getMonomerDbMonomerForButton(QAbstractButton* button) const;
+    /**
+     * Respond to the user clicking the last-used database monomer button by
+     * activating the current page's last-used database monomer, if there is
+     * one
+     */
+    void onMonomerDbLastUsedButtonClicked();
+
+    /**
+     * @return The Monomer Database popup, which is created the first time
+     * this is called
+     */
+    MonomerDatabasePopup* getMonomerDatabasePopup();
 
     /**
      * Respond to the user clicking on a specific monomeric connection button
@@ -109,6 +153,8 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
 
   private:
     boost::signals2::scoped_connection m_database_connection;
+    MonomerDatabasePopup* m_monomer_db_popup = nullptr;
+    bool m_load_monomer_database_visible = true;
 };
 
 } // namespace sketcher

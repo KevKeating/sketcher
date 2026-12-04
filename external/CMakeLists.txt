@@ -345,7 +345,7 @@ generate_git_patch_command(
   rdkit_molecular_templates_pr_29.patch
   rdkit_pr_9639.patch
   rdkit_pr_9659.patch
-  rdkit_pr_9782.patch
+  rdkit_pr_9782_9839.patch
   rdkit_fix_maeparser_include.patch)
 
 if(WIN32)
@@ -402,7 +402,11 @@ generate_git_patch_command(
   # is fixed upstream in Qt 6.12.1 and 6.13.
   qt_QTBUG-151788.patch
   # Support the $CFGDIR paths written by Emscripten 6.0.4 and later.
-  qt_emsdk_cfgdir.patch)
+  qt_emsdk_cfgdir.patch
+  # On WASM, prevent a click on a popup from reordering the open popups, as this
+  # leads to a child popup that can't be closed by clicking on its parent popup.
+  # Reported as QTBUG-152514.
+  qt_nested_popup_focus.patch)
 
 set_cmake_arg(QT_BUILD_SUBMODULES ${QT_GIT_SUBMODULES})
 ExternalProject_Add(

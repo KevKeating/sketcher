@@ -114,7 +114,6 @@ static MonomerType nucleic_acid_tool_to_monomer_type(NucleicAcidTool tool)
         case NucleicAcidTool::C:
         case NucleicAcidTool::T:
         case NucleicAcidTool::N:
-        case NucleicAcidTool::UNCLASSIFIED:
             return MonomerType::NA_BASE;
         case NucleicAcidTool::R:
         case NucleicAcidTool::dR:
@@ -456,6 +455,7 @@ void SketcherWidget::setColorScheme(const ColorScheme color_scheme)
 void SketcherWidget::setLoadMonomerDatabaseVisible(const bool visible)
 {
     m_ui->top_bar_wdg->setLoadMonomerDatabaseVisible(visible);
+    m_ui->side_bar_wdg->setLoadMonomerDatabaseVisible(visible);
 }
 
 static std::unordered_set<const RDKit::Atom*>
@@ -1920,7 +1920,8 @@ void SketcherWidget::applyModelValuePingToTargets(
             m_mol_model->mutateMonomers(atoms, symbol, MonomerType::PEPTIDE);
             break;
         }
-        case ModelKey::MONOMER_DB_MONOMER: {
+        case ModelKey::AMINO_ACID_DB_MONOMER:
+        case ModelKey::NUCLEIC_ACID_DB_MONOMER: {
             auto monomer = value.value<rdkit_extensions::MonomerID>();
             if (!monomer.symbol.empty()) {
                 m_mol_model->mutateMonomers(
@@ -1950,8 +1951,7 @@ void SketcherWidget::applyModelValuePingToTargets(
         }
         case ModelKey::NUCLEIC_ACID_SYMBOL: {
             auto mutation = value.value<NucleicAcidMutation>();
-            if (!NUCLEIC_ACID_TOOL_TO_RES_NAME.contains(mutation.tool) &&
-                mutation.tool != NucleicAcidTool::UNCLASSIFIED) {
+            if (!NUCLEIC_ACID_TOOL_TO_RES_NAME.contains(mutation.tool)) {
                 break; // full nucleotide tools not supported for mutation
             }
             auto target_type = nucleic_acid_tool_to_monomer_type(mutation.tool);
