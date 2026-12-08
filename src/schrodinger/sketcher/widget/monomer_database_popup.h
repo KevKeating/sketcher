@@ -36,14 +36,18 @@ class SketcherModel;
 /**
  * A popup for searching the monomer database and choosing a monomer from it.
  *
- * The table lists the core monomers that aren't native, i.e. the core monomers
- * with no natural analog and the analogs in the standard monomer buttons'
- * long-press popups (such as dA), plus the custom monomers that don't shadow a
- * native core monomer (see get_monomer_database_table_monomers()), filtered
- * and sorted without re-reading the database. Choosing an analog from the
- * table activates it through its standard monomer button, rather than as the
- * database monomer (see MonomerToolWidget::activatePopupMonomer()), so it
- * doesn't become the last-used database monomer.
+ * The table lists:
+ *   - core monomers that aren't native: both core monomers with no natural
+ *     analog (e.g. capping groups) and non-native analogs such as dA
+ *   - custom monomer except those that shadow a native core monomer (i.e
+ *     has the same symbol and polymer type)
+ *
+ * The contents of the table can be filtered and sorted without re-reading the
+ * database. Note that choosing a core non-native analog from the table
+ * activates it through its standard monomer button, rather than as the database
+ * monomer (see MonomerToolWidget::activatePopupMonomer()). In other words,
+ * selecting dA in the table will activate the A button and change it to display
+ * dA instead of activating the monomer database button.
  *
  * The popup has two modes, which are fixed while it's open:
  *  - In tool mode (no canvas selection), changing rows with the mouse or

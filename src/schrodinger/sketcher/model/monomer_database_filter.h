@@ -368,10 +368,9 @@ using SymbolsByNaturalAnalog =
  * The result has a {polymer_type, analog} key if and only if
  * make_natural_analog_filter(polymer_type, NaturalAnalogFilter::SPECIFIC,
  * analog) matches at least one of the monomers, and that key's value holds the
- * symbols of the matching monomers (with an empty string for a missing
- * symbol). Monomers with no natural analog (see has_no_natural_analog()),
- * which includes all CHEM monomers, and monomers with a missing or invalid
- * polymer type contribute nothing.
+ * symbols of the matching monomers. Monomers with no natural analog (see
+ * has_no_natural_analog()), which includes all CHEM monomers, and monomers with
+ * a missing or invalid polymer type contribute nothing.
  * @param monomers The monomers to check, e.g. from
  * get_monomer_database_table_monomers()
  * @return the symbols of the monomers that have a natural analog, keyed by
@@ -419,35 +418,23 @@ get_natural_analog_display_text(const rdkit_extensions::MonomerInfo& info);
 
 /**
  * @return whether the given monomer is native, i.e. it's the standard monomer
- * of a side bar button, such as alanine (A) or the nucleic acid sugar dR. A
- * monomer is native if it's a PEPTIDE or nucleic acid monomer and its natural
- * analog is the natural analog of a button with its symbol (see
- * get_natural_analog_for_button()), which is normally the monomer's own symbol.
- * Note that this doesn't check that such a button exists, so it's only
- * meaningful for core monomers.
- *
- * Every other core monomer with a natural analog, such as dA or meA, is a
- * non-native analog, which is listed in the long-press popup of a standard
- * monomer button.
+ * of a side bar button, such as alanine (A) or phosphate (P).  Note that both
+ * ribose (R) and deoxyribose (dR) are considered native.
  */
 SKETCHER_API bool is_native_monomer(const rdkit_extensions::MonomerInfo& info);
 
 /**
- * Build the source list for the Monomer Database table: every core monomer
- * that isn't native (see is_native_monomer()), i.e. both the core monomers
- * with no natural analog and the non-native analogs such as dA, plus every
- * custom monomer except those that shadow a native core monomer. A custom
- * monomer shadows a core monomer if it has the same symbol and polymer type,
- * in which case only the custom monomer is included. In other words, a custom
- * monomer that shadows a native core monomer is excluded regardless of the
- * custom monomer's own natural analog, and a custom monomer that shadows any
- * other core monomer replaces it.
+ * Build the source list for the Monomer Database table, which includes
+ *   - every core monomer that isn't native: both core monomers with no natural
+ *     analog (e.g. capping groups) and non-native analogs such as dA
+ *   - every custom monomer except those that shadow a native core monomer (i.e
+ *     has the same symbol and polymer type)
  * @param custom_monomers The custom monomers, e.g. from
  * MonomerDatabase::getCustomMonomers()
  * @param core_monomers The core monomers, e.g. from
  * MonomerDatabase::getCoreMonomers()
- * @return the included custom monomers in their original order, followed by
- * the included core monomers in their original order
+ * @return the included custom monomers in their original order, followed by the
+ * included core monomers in their original order
  */
 SKETCHER_API std::vector<rdkit_extensions::MonomerInfo>
 get_monomer_database_table_monomers(
