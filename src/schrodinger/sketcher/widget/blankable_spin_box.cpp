@@ -1,5 +1,7 @@
 #include "schrodinger/sketcher/widget/blankable_spin_box.h"
 
+#include <algorithm>
+
 #include <fmt/format.h>
 
 #include <QLineEdit>
@@ -55,6 +57,16 @@ BlankableSpinBox::BlankableSpinBox(QWidget* parent) : QSpinBox(parent)
     lineEdit()->setStyleSheet(line_edit_style_sheet);
 }
 
+int BlankableSpinBox::minimum() const
+{
+    return QSpinBox::minimum() + 1;
+}
+
+int BlankableSpinBox::blankValue() const
+{
+    return QSpinBox::minimum();
+}
+
 void BlankableSpinBox::setMinimum(int minimum)
 {
     QSpinBox::setMinimum(minimum - 1);
@@ -70,7 +82,7 @@ void BlankableSpinBox::setRange(int minimum, int maximum)
 std::optional<int> BlankableSpinBox::optionalValue() const
 {
     auto value = QSpinBox::value();
-    if (value == minimum()) {
+    if (value == blankValue()) {
         return std::nullopt;
     }
     return value;
@@ -82,40 +94,33 @@ void BlankableSpinBox::setOptionalValue(
     if (optional_value.has_value()) {
         setValue(*optional_value);
     } else {
-        setValue(minimum());
+        setValue(blankValue());
     }
     updateClearButtonVisibility();
 }
 
 void BlankableSpinBox::updateClearButtonVisibility()
 {
-    m_clear_btn->setVisible(value() != minimum());
+    m_clear_btn->setVisible(value() != blankValue());
 }
 
 void BlankableSpinBox::resizeEvent(QResizeEvent* event)
 {
-    // The clear button needs to be moved to the left if the arrows are present.
-    auto space_for_arrows = 0;
-    if (buttonSymbols() == QAbstractSpinBox::UpDownArrows) {
-        QStyleOptionSpinBox opt;
-        space_for_arrows =
-            style()
-                ->subControlRect(QStyle::CC_SpinBox, &opt, QStyle::SC_SpinBoxUp)
-                .width();
-    }
     QSpinBox::resizeEvent(event);
+    QStyleOptionSpinBox opt;
+    initStyleOption(&opt);
+    // The edit field excludes both arrows, regardless of their arrangement.
+    auto edit_rect = style()->subControlRect(QStyle::CC_SpinBox, &opt,
+                                             QStyle::SC_SpinBoxEditField, this);
     auto size_hint = m_clear_btn->sizeHint();
-    auto frame_width = style()->pixelMetric(QStyle::PM_DefaultFrameWidth);
-    auto sb_rect = rect();
-    auto x =
-        sb_rect.right() - frame_width - size_hint.width() - space_for_arrows;
-    auto y = (sb_rect.bottom() + 1 - size_hint.height()) / 2;
+    auto x = edit_rect.right() + 1 - size_hint.width();
+    auto y = edit_rect.top() + (edit_rect.height() - size_hint.height()) / 2;
     m_clear_btn->move(x, y);
 }
 
 QString BlankableSpinBox::textFromValue(int value) const
 {
-    if (value == minimum()) {
+    if (value == blankValue()) {
         return "";
     }
     return QSpinBox::textFromValue(value);
@@ -124,23 +129,20 @@ QString BlankableSpinBox::textFromValue(int value) const
 int BlankableSpinBox::valueFromText(const QString& text) const
 {
     if (text.isEmpty()) {
-        return minimum();
+        return blankValue();
     }
     return QSpinBox::valueFromText(text);
 }
 
 void BlankableSpinBox::stepBy(int steps)
 {
-    auto min = minimum();
-    if (value() == min) {
-        int start_val = 0;
-        if (min > 0 || maximum() < 0) {
-            start_val = min;
-        }
-        setValue(start_val);
+    if (value() == blankValue()) {
+        // start from zero, or from the closest value to zero if zero is out of
+        // range
+        setValue(std::clamp(0, minimum(), maximum()));
         if (steps >= -1 && steps <= 1) {
             // if the user wanted to do a single step, then leave the value at
-            // zero
+            // the starting value
             return;
         }
     }
@@ -158,10 +160,9 @@ QValidator::State BlankableSpinBox::validate(QString& input, int& pos) const
 QAbstractSpinBox::StepEnabled BlankableSpinBox::stepEnabled() const
 {
     auto value = QSpinBox::value();
-    auto min = minimum();
-    if (value == min) {
+    if (value == blankValue()) {
         return QSpinBox::StepUpEnabled | QSpinBox::StepDownEnabled;
-    } else if (value == min + 1) {
+    } else if (value == minimum()) {
         return QSpinBox::StepUpEnabled;
     }
     return QSpinBox::stepEnabled();

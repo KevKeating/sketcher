@@ -163,13 +163,18 @@ void Scene::updateItems(const WhatChangedType what_changed)
         auto bond_display_settings_ptr =
             m_sketcher_model->getBondDisplaySettingsPtr();
 
+        // This setting matches the generated coordinates when rendering through
+        // image_generation. If exposed in the GUI, connector routing must use
+        // the actual coordinate layout rather than just the requested setting.
         std::tie(all_items, m_atom_to_atom_item, m_bond_to_bond_item,
                  m_bond_to_secondary_connection_item,
                  m_s_group_to_s_group_item) =
             create_graphics_items_for_mol(
                 mol, m_fonts, *atom_display_settings_ptr,
                 *bond_display_settings_ptr,
-                m_sketcher_model->hasDarkColorScheme());
+                m_sketcher_model->hasDarkColorScheme(),
+                /* draw_attachment_points = */ true,
+                m_sketcher_model->renderPeptidesLinearly());
 
         for (auto* item : all_items) {
             addItem(item);
@@ -653,7 +658,8 @@ void Scene::onModelValuesChanged(const std::unordered_set<ModelKey>& keys)
             case ModelKey::DNA_NUCLEOBASE:
             case ModelKey::CUSTOM_NUCLEOTIDE:
             case ModelKey::CUSTOM_MONOMER:
-            case ModelKey::MONOMER_DB_MONOMER:
+            case ModelKey::AMINO_ACID_DB_MONOMER:
+            case ModelKey::NUCLEIC_ACID_DB_MONOMER:
             case ModelKey::MONOMERIC_CONNECTION_TOOL:
                 updateSceneTool();
                 break;
@@ -762,8 +768,7 @@ std::shared_ptr<AbstractSceneTool> Scene::getNewSceneTool()
                 m_mol_model, is_smiles);
         } else {
             auto tool = m_sketcher_model->getNucleicAcidTool();
-            if (NUCLEIC_ACID_TOOL_TO_RES_NAME.contains(tool) ||
-                tool == NucleicAcidTool::UNCLASSIFIED) {
+            if (NUCLEIC_ACID_TOOL_TO_RES_NAME.contains(tool)) {
                 auto mutation =
                     m_sketcher_model->getValue(ModelKey::NUCLEIC_ACID_SYMBOL)
                         .value<NucleicAcidMutation>();
@@ -802,8 +807,7 @@ std::shared_ptr<AbstractSceneTool> Scene::getNewSceneTool()
                 m_mol_model);
         }
     } else if (draw_tool == DrawTool::MONOMER_DB_MONOMER) {
-        auto monomer = m_sketcher_model->getValue(ModelKey::MONOMER_DB_MONOMER)
-                           .value<rdkit_extensions::MonomerID>();
+        auto monomer = m_sketcher_model->getMonomerDbMonomer();
         if (!monomer.symbol.empty()) {
             return std::make_shared<DrawMonomerSceneTool>(
                 monomer.symbol, monomer.chain_type, m_fonts,

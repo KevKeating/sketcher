@@ -34,6 +34,7 @@
 #include <QUndoStack>
 
 #include "../test_common.h"
+#include "schrodinger/rdkit_extensions/atomistic_conversions.h"
 #include "schrodinger/rdkit_extensions/convert.h"
 #include "schrodinger/rdkit_extensions/helm.h"
 #include "schrodinger/rdkit_extensions/helm/monomer_coordgen.h"
@@ -1171,17 +1172,113 @@ BOOST_AUTO_TEST_CASE(test_addMol_attachment_points)
 }
 
 /**
- * Make sure that we can load molecules of up to MAX_NUM_ATOMS_FOR_IMPORT size,
- * but not larger
+ * SKETCH-1924: Make sure that there's no limit on the number of atoms that can
+ * be added through any of the import paths
  */
-BOOST_AUTO_TEST_CASE(test_addMol_size_cutoff)
+BOOST_AUTO_TEST_CASE(test_add_no_size_limit)
 {
+    // Large enough to exceed the former 200 atom import limit
+    const unsigned int num_atoms = 450;
     QUndoStack undo_stack;
     TestMolModel model(&undo_stack);
-    import_mol_text(&model, std::string(MAX_NUM_ATOMS_FOR_IMPORT, 'C'));
-    BOOST_CHECK_THROW(
-        import_mol_text(&model, std::string(MAX_NUM_ATOMS_FOR_IMPORT + 1, 'C')),
-        std::runtime_error);
+
+    import_mol_text(&model, std::string(num_atoms, 'C'));
+    BOOST_TEST(model.getMol()->getNumAtoms() == num_atoms);
+
+    model.addMolAt(*rdkit_extensions::to_rdkit(std::string(num_atoms, 'C')),
+                   RDGeom::Point3D(10, 10, 0));
+    BOOST_TEST(model.getMol()->getNumAtoms() == 2 * num_atoms);
+
+    model.clear();
+    auto big_reactant = std::string(num_atoms, 'C');
+    import_reaction_text(&model, big_reactant + "." + big_reactant + ">>" +
+                                     big_reactant + big_reactant);
+    BOOST_TEST(model.getMol()->getNumAtoms() == 4 * num_atoms);
+}
+
+/**
+ * @return atomistic SMILES for the given HELM string
+ */
+static std::string get_atomistic_smiles(const std::string& helm)
+{
+    auto monomer_mol = rdkit_extensions::to_rdkit(helm, Format::HELM);
+    auto atomistic_mol = rdkit_extensions::toAtomistic(*monomer_mol);
+    return rdkit_extensions::to_string(*atomistic_mol, Format::SMILES);
+}
+
+/**
+ * @return HELM for a peptide with the given one-letter sequence, optionally
+ * cyclized head-to-tail
+ */
+static std::string get_peptide_helm(const std::string& sequence,
+                                    const bool cyclic = false)
+{
+    std::string helm = "PEPTIDE1{";
+    for (auto residue : sequence) {
+        helm += std::string(1, residue) + ".";
+    }
+    helm.back() = '}';
+    helm += "$";
+    if (cyclic) {
+        helm +=
+            "PEPTIDE1,PEPTIDE1,1:R1-" + std::to_string(sequence.size()) + ":R2";
+    }
+    return helm + "$$$V2.0";
+}
+
+const std::string ALL_AMINO_ACIDS = "ACDEFGHIKLMNPQRSTVWY";
+
+// HELM, number of atoms, number of stereocenters. These are converted to
+// atomistic SMILES inside the test, since the dataset is built during static
+// initialization, before RDKit is safe to use.
+std::vector<std::tuple<std::string, unsigned int, unsigned int>> large_mols{
+    {get_peptide_helm(std::string(30, 'A'), true), 150, 30},
+    {get_peptide_helm(std::string(50, 'A'), true), 250, 50},
+    {get_peptide_helm(ALL_AMINO_ACIDS + ALL_AMINO_ACIDS), 335, 42},
+    {get_peptide_helm(ALL_AMINO_ACIDS + ALL_AMINO_ACIDS + ALL_AMINO_ACIDS +
+                      ALL_AMINO_ACIDS),
+     669, 84},
+};
+
+/**
+ * SKETCH-1924: Make sure that large peptides and macrocycles can be imported,
+ * edited, moved, and exported with the correct stereochemistry
+ */
+BOOST_DATA_TEST_CASE(test_large_mol_import_update_export,
+                     boost::unit_test::data::make(large_mols), helm, num_atoms,
+                     num_stereocenters)
+{
+    auto smiles = get_atomistic_smiles(helm);
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    auto count_cip_labels = [&model]() {
+        auto atoms = model.getMol()->atoms();
+        return std::count_if(atoms.begin(), atoms.end(), [](auto* atom) {
+            return atom->hasProp(RDKit::common_properties::_CIPCode);
+        });
+    };
+
+    // import
+    import_mol_text(&model, smiles);
+    BOOST_TEST(model.getMol()->getNumAtoms() == num_atoms);
+    BOOST_TEST(count_cip_labels() == num_stereocenters);
+
+    // update the molecule by adding an atom
+    model.addAtom(Element::C, RDGeom::Point3D(0, 0, 0));
+    BOOST_TEST(model.getMol()->getNumAtoms() == num_atoms + 1);
+    BOOST_TEST(count_cip_labels() == num_stereocenters);
+
+    // move all atoms, which updates the molecule on every mouse move event
+    // during a drag
+    for (int i = 0; i < 10; ++i) {
+        model.translateByVector(RDGeom::Point3D(0.1, 0.1, 0));
+    }
+    BOOST_TEST(count_cip_labels() == num_stereocenters);
+
+    // export
+    auto expected = rdkit_extensions::to_string(
+        *rdkit_extensions::to_rdkit(smiles + ".C"), Format::SMILES);
+    BOOST_TEST(get_mol_text(&model, Format::SMILES) == expected);
 }
 
 /**
@@ -1203,7 +1300,7 @@ BOOST_AUTO_TEST_CASE(test_addMol_monomer_validity)
     BOOST_TEST(undo_stack.count() == undo_count);
 
     model.clear();
-    BOOST_CHECK_NO_THROW(model.addMol(*mol, "Import molecule", true, true, true,
+    BOOST_CHECK_NO_THROW(model.addMol(*mol, "Import molecule", true, true,
                                       /* enforce_monomer_validity = */ false));
     BOOST_TEST(model.getMol()->getNumAtoms() == 1);
 }
@@ -2839,25 +2936,13 @@ BOOST_AUTO_TEST_CASE(test_getReactionForExport)
 }
 
 /**
- * Make sure that addReaction allows us to add a single reaction that contains
- * up to MAX_NUM_ATOMS_FOR_IMPORT atoms
+ * Make sure that addReaction allows us to add a single reaction
  */
 BOOST_AUTO_TEST_CASE(test_addReaction)
 {
-    auto big_reactant = std::string(MAX_NUM_ATOMS_FOR_IMPORT / 4, 'C');
-    auto big_product = std::string(MAX_NUM_ATOMS_FOR_IMPORT / 2, 'C');
-    auto big_reaction = big_reactant + "." + big_reactant + ">>" + big_product;
-    // sanity check in case MAX_NUM_ATOMS_FOR_IMPORT isn't divisible by 4
-    BOOST_REQUIRE(big_reactant.size() * 2 + big_product.size() ==
-                  MAX_NUM_ATOMS_FOR_IMPORT);
-
     QUndoStack undo_stack;
     TestMolModel model(&undo_stack);
-    // reaction contains one too many atoms
-    BOOST_CHECK_THROW(import_reaction_text(&model, big_reaction + "C"),
-                      std::runtime_error);
-    // reaction contains the exact maximum number of atoms
-    import_reaction_text(&model, big_reaction);
+    import_reaction_text(&model, "CC.CC>>CCCC");
     // we can't have two reactions at once
     BOOST_CHECK_THROW(import_reaction_text(&model, "C.C>>CC"),
                       std::runtime_error);
@@ -5370,6 +5455,230 @@ BOOST_AUTO_TEST_CASE(test_addMonomericConnection_pairing_two_nucleotides)
     auto helm = get_mol_text(&model, Format::HELM);
     BOOST_TEST(helm ==
                "RNA1{R(A)P}|RNA2{R(C)P}$RNA1,RNA2,2:pair-2:pair$$$V2.0");
+}
+
+/**
+ * Single RNA base → one antiparallel complement nucleotide on a new RNA
+ * chain, paired via the standard "pair" connection. Confirms the HELM
+ * round-trip captures both the new chain and the pair annotation.
+ */
+BOOST_AUTO_TEST_CASE(test_addComplementaryStrand_single_RNA_base)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "RNA1{R(A)P}$$$$V2.0");
+
+    const auto* mol = model.getMol();
+    // Atom 1 is the A base (sugar=0, base=1, phosphate=2).
+    model.addComplementaryStrand({mol->getAtomWithIdx(1)});
+
+    auto helm = get_mol_text(&model, Format::HELM);
+    BOOST_TEST(helm ==
+               "RNA1{R(A)P}|RNA2{R(U)P}$RNA1,RNA2,2:pair-2:pair$$$V2.0");
+}
+
+/**
+ * DNA strand (sugar = dR) selects the DNA complement table: A→T, C→G.
+ * Antiparallel order: original 5'-AC-3' produces complement 5'-GT-3'.
+ */
+BOOST_AUTO_TEST_CASE(test_addComplementaryStrand_DNA_strand)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "RNA1{[dR](A)P.[dR](C)P}$$$$V2.0");
+
+    const auto* mol = model.getMol();
+    // Bases are at atoms 1 (A) and 4 (C) for [dR](A)P.[dR](C)P.
+    model.addComplementaryStrand(
+        {mol->getAtomWithIdx(1), mol->getAtomWithIdx(4)});
+
+    auto helm = get_mol_text(&model, Format::HELM);
+    BOOST_TEST(helm == "RNA1{[dR](A)P.[dR](C)P}|RNA2{[dR](G)P.[dR](T)P}$"
+                       "RNA1,RNA2,5:pair-2:pair|"
+                       "RNA1,RNA2,2:pair-5:pair$$$V2.0");
+}
+
+/**
+ * Selecting only one base of a multi-base strand complements just that
+ * base — the spec is "complement only the selected bases".
+ */
+BOOST_AUTO_TEST_CASE(test_addComplementaryStrand_partial_selection)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "RNA1{R(A)P.R(C)P}$$$$V2.0");
+
+    const auto* mol = model.getMol();
+    // Pick only the second base (C at atom 4); first base (A at atom 1)
+    // should be left unpaired.
+    model.addComplementaryStrand({mol->getAtomWithIdx(4)});
+
+    auto helm = get_mol_text(&model, Format::HELM);
+    BOOST_TEST(helm == "RNA1{R(A)P.R(C)P}|RNA2{R(G)P}$"
+                       "RNA1,RNA2,5:pair-2:pair$$$V2.0");
+}
+
+/**
+ * The whole construction lives in one undo macro: a single QUndoStack
+ * undo() reverses the entire complement strand and all pair connections.
+ */
+BOOST_AUTO_TEST_CASE(test_addComplementaryStrand_grouped_undo)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "RNA1{R(A)P.R(C)P}$$$$V2.0");
+
+    const auto* mol = model.getMol();
+    auto before = get_mol_text(&model, Format::HELM);
+    model.addComplementaryStrand(
+        {mol->getAtomWithIdx(1), mol->getAtomWithIdx(4)});
+    auto after = get_mol_text(&model, Format::HELM);
+    BOOST_TEST(after != before);
+
+    undo_stack.undo();
+    BOOST_TEST(get_mol_text(&model, Format::HELM) == before);
+}
+
+/**
+ * Non-base atoms (sugars, phosphates) in the input are filtered out and
+ * the molecule is unchanged.
+ */
+BOOST_AUTO_TEST_CASE(test_addComplementaryStrand_filters_non_base_atoms)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "RNA1{R(A)P}$$$$V2.0");
+
+    const auto* mol = model.getMol();
+    // Pass the sugar (atom 0) — wrong type, should be ignored entirely.
+    model.addComplementaryStrand({mol->getAtomWithIdx(0)});
+
+    BOOST_TEST(get_mol_text(&model, Format::HELM) == "RNA1{R(A)P}$$$$V2.0");
+}
+
+/**
+ * Bases selected from two different polymers each get their own
+ * antiparallel complement chain, with pair connections targeting the
+ * correct source.
+ */
+BOOST_AUTO_TEST_CASE(test_addComplementaryStrand_multi_polymer)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "RNA1{R(A)P}|RNA2{R(C)P}$$$$V2.0");
+
+    const auto* mol = model.getMol();
+    // Bases are at atoms 1 (RNA1's A) and 4 (RNA2's C).
+    model.addComplementaryStrand(
+        {mol->getAtomWithIdx(1), mol->getAtomWithIdx(4)});
+
+    auto helm = get_mol_text(&model, Format::HELM);
+    BOOST_TEST(helm == "RNA1{R(A)P}|RNA2{R(C)P}|RNA3{R(U)P}|RNA4{R(G)P}$"
+                       "RNA1,RNA3,2:pair-2:pair|"
+                       "RNA2,RNA4,2:pair-2:pair$$$V2.0");
+}
+
+/**
+ * Chimeric polymer (R and dR sugars in one chain) — each base picks its
+ * own sugar type for the complement, so we get e.g. dR for the DNA base
+ * and R for the RNA base in the same complement strand.
+ */
+BOOST_AUTO_TEST_CASE(test_addComplementaryStrand_chimeric_chain)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    // RNA sugar + A base, then DNA sugar + C base, in one chain.
+    add_text_to_mol_model(model, "RNA1{R(A)P.[dR](C)P}$$$$V2.0");
+
+    const auto* mol = model.getMol();
+    // Bases are at atoms 1 (RNA A) and 4 (DNA C).
+    model.addComplementaryStrand(
+        {mol->getAtomWithIdx(1), mol->getAtomWithIdx(4)});
+
+    auto helm = get_mol_text(&model, Format::HELM);
+    // Antiparallel: complement strand 5'→3' starts from the partner of
+    // the original 3' end, so [dR](G) (DNA G, paired with the dR-C)
+    // comes first, then R(U) (RNA U, paired with the R-A).
+    BOOST_TEST(helm == "RNA1{R(A)P.[dR](C)P}|RNA2{[dR](G)P.R(U)P}$"
+                       "RNA1,RNA2,5:pair-2:pair|"
+                       "RNA1,RNA2,2:pair-5:pair$$$V2.0");
+}
+
+/**
+ * If none of the given bases have a Watson-Crick complement, nothing is added
+ * and no (empty) entry is pushed onto the undo stack.
+ */
+BOOST_AUTO_TEST_CASE(test_addComplementaryStrand_no_complementable_bases)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "RNA1{R(N)P}$$$$V2.0");
+    const auto undo_count = undo_stack.count();
+
+    const auto* mol = model.getMol();
+    // Atom 1 is the N (unknown) base, which has no complement
+    model.addComplementaryStrand({mol->getAtomWithIdx(1)});
+
+    BOOST_TEST(get_mol_text(&model, Format::HELM) == "RNA1{R(N)P}$$$$V2.0");
+    BOOST_TEST(undo_stack.count() == undo_count);
+}
+
+/**
+ * A selected base with no complement (N) splits the complement into one chain
+ * per run of neighboring complementable bases, so that we never bond together
+ * complement nucleotides across the gap.
+ */
+BOOST_AUTO_TEST_CASE(test_addComplementaryStrand_non_complementable_gap)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "RNA1{R(A)P.R(C)P.R(N)P.R(G)P.R(U)P}$$$$V2.0");
+
+    const auto* mol = model.getMol();
+    const auto num_orig_atoms = mol->getNumAtoms();
+    // Bases are at atoms 1 (A), 4 (C), 7 (N), 10 (G), and 13 (U)
+    model.addComplementaryStrand(
+        {mol->getAtomWithIdx(1), mol->getAtomWithIdx(4), mol->getAtomWithIdx(7),
+         mol->getAtomWithIdx(10), mol->getAtomWithIdx(13)});
+
+    // Antiparallel: the chain pairing with the original's 3' end comes first
+    BOOST_TEST(get_mol_text(&model, Format::HELM) ==
+               "RNA1{R(A)P.R(C)P.R(N)P.R(G)P.R(U)P}|RNA2{R(A)P.R(C)P}|"
+               "RNA3{R(G)P.R(U)P}$"
+               "RNA1,RNA2,14:pair-2:pair|RNA1,RNA2,11:pair-5:pair|"
+               "RNA1,RNA3,5:pair-2:pair|RNA1,RNA3,2:pair-5:pair$$$V2.0");
+
+    // None of the new bonds should be stretched across the gap
+    for (const auto* bond : mol->bonds()) {
+        if (bond->getBeginAtomIdx() < num_orig_atoms ||
+            bond->getEndAtomIdx() < num_orig_atoms) {
+            continue;
+        }
+        BOOST_TEST(MolTransforms::getBondLength(mol->getConformer(),
+                                                bond->getBeginAtomIdx(),
+                                                bond->getEndAtomIdx()) <=
+                   rdkit_extensions::MONOMER_BOND_LENGTH + 0.001);
+    }
+}
+
+/**
+ * Selecting bases that aren't in neighboring nucleotides (here, A and G but
+ * not the C between them) gives a separate complement chain for each.
+ */
+BOOST_AUTO_TEST_CASE(test_addComplementaryStrand_unselected_gap)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "RNA1{R(A)P.R(C)P.R(G)P}$$$$V2.0");
+
+    const auto* mol = model.getMol();
+    // Bases are at atoms 1 (A), 4 (C), and 7 (G)
+    model.addComplementaryStrand(
+        {mol->getAtomWithIdx(1), mol->getAtomWithIdx(7)});
+
+    BOOST_TEST(get_mol_text(&model, Format::HELM) ==
+               "RNA1{R(A)P.R(C)P.R(G)P}|RNA2{R(C)P}|RNA3{R(U)P}$"
+               "RNA1,RNA2,8:pair-2:pair|RNA1,RNA3,2:pair-2:pair$$$V2.0");
 }
 
 /**

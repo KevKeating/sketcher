@@ -4,10 +4,14 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QRadioButton>
+#include <QScreen>
+#include <QShowEvent>
 #include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
+
+#include "schrodinger/sketcher/widget/widget_utils.h"
 
 namespace schrodinger
 {
@@ -49,6 +53,36 @@ ModalDialog::ModalDialog(QWidget* parent, Qt::WindowFlags f) :
 }
 
 ModalDialog::~ModalDialog() = default;
+
+void ModalDialog::showEvent(QShowEvent* event)
+{
+    QDialog::showEvent(event);
+#ifdef __EMSCRIPTEN__
+    // Each WASM canvas is a QScreen, so resizing the canvas changes the screen
+    // geometry without moving the dialog. Without this, shrinking the canvas
+    // can leave the dialog out of sight while it still blocks the sketcher.
+    connect(screen(), &QScreen::availableGeometryChanged, this,
+            &ModalDialog::moveOntoScreen, Qt::UniqueConnection);
+    // The canvas may also have shrunk while a reused dialog was hidden
+    moveOntoScreen();
+#endif
+}
+
+void ModalDialog::moveOntoScreen()
+{
+    if (!isVisible()) {
+        // Moving a hidden dialog would stop QDialog from re-centering it the
+        // next time it's shown
+        return;
+    }
+    const auto frame = frameGeometry();
+    const auto pos =
+        clamp_position_to_bounds(frame, screen()->availableGeometry());
+    if (pos != frame.topLeft()) {
+        // For a window, move() positions the frame, not the contents
+        move(pos);
+    }
+}
 
 void ModalDialog::onWindowTitleChanged(const QString& newTitle)
 {

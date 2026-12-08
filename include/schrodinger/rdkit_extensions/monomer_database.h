@@ -1,5 +1,6 @@
 #pragma once
 
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <optional>
@@ -128,17 +129,25 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     //    or the resulting table is missing some required columns.
     void loadMonomersFromSql(std::string_view sql);
 
-    // Populate the custom monomers table with the definitions
-    // parsed from the JSON. Note that if the JSON definitions can
-    // successfully parsed, any prior custom definitions
-    // will be dropped (they will be preserved if an exception is
-    // thrown during the import process).
-    // @returns a pair of vectors of strings containing the logs for
-    //    successful and failed insertions.
-    // @throws std::runtime_error if the JSON fails to parse or due to
-    //    DB related problems.
+    /**
+     * Populate the custom monomers table with definitions parsed from JSON.
+     * Any prior custom definitions will be dropped if the import succeeds and
+     * preserved if an exception is thrown during the import process.
+     * @param json JSON string containing the new monomer definitions.
+     * @param run_smiles_canonicalization Run SMILES canonicalization for the
+     * new database contents and ensure that the core SMILES field is populated
+     * for all monomers. Defaults to true. Set this to false to skip
+     * canonicalization only when all SMILES in the JSON string have been
+     * canonicalized using the same canonicalization scheme as the Sketcher, and
+     * all monomers have a core SMILES specified.
+     * @return A pair of vectors of strings containing the logs for successful
+     * and failed insertions.
+     * @throw std::runtime_error if the JSON fails to parse or due to DB related
+     * problems.
+     */
     std::pair<std::vector<std::string>, std::vector<std::string>>
-    loadMonomersFromJson(std::string_view json);
+    loadMonomersFromJson(std::string_view json,
+                         bool run_smiles_canonicalization = true);
 
     // use the indicated SQLite DB file as the source for custom
     // monomer definitions.
@@ -197,9 +206,9 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     [[nodiscard]] std::string
     getMonomerDefinitions(bool include_core = true) const;
 
-    // Regenerate the SMILES and CORE_SMILES columns in the DBs.
-    // This should be used after loading SQL/JSON/a SQlite file
-    // to make sure the SMILES strings are correctly canonicalized.
+    // Canonicalize SMILES fields in the DBs, deriving CORE_SMILES from SMILES
+    // only when CORE_SMILES was not supplied.
+    // This should be used after loading SQL/JSON/a SQLite file.
     void canonicalizeSmilesFields(bool include_core = false);
 
     [[nodiscard]] all_smiles_t getAllSMILES() const;
@@ -215,10 +224,25 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     [[nodiscard]] std::unordered_map<std::string, std::vector<MonomerInfo>>
     getMonomersByNaturalAnalog(ChainType polymer_type) const;
 
+    // Like getMonomersByNaturalAnalog(), but only reads the core DB, so the
+    // result doesn't depend on any custom DB, including custom monomers that
+    // override core monomers.
+    [[nodiscard]] std::unordered_map<std::string, std::vector<MonomerInfo>>
+    getCoreMonomersByNaturalAnalog(ChainType polymer_type) const;
+
     // Returns all monomers of the given polymer type, including monomers
     // without a natural analog.
     [[nodiscard]] std::vector<MonomerInfo>
     getMonomersByPolymerType(ChainType polymer_type) const;
+
+    // Returns every monomer in the custom DB, of all polymer types, or an
+    // empty vector if no custom DB is loaded. Custom monomers that override
+    // core monomers are included.
+    [[nodiscard]] std::vector<MonomerInfo> getCustomMonomers() const;
+
+    // Returns every monomer in the core DB, of all polymer types, including
+    // core monomers that are overridden by a custom monomer.
+    [[nodiscard]] std::vector<MonomerInfo> getCoreMonomers() const;
 
     // Return the cached list of complex monomer queries. (A "complex
     // monomer" is one that can't be matched correctly using a generic SMARTS
@@ -232,7 +256,14 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
         monomer_smiles_signature_t smiles;
     };
 
-    std::vector<MonomerInfo> getMonomers(ChainType polymer_type,
+    // Read the monomers from each of the given DBs, in order, skipping any
+    // null DB handles.
+    // @param dbs : the DB handles to read from.
+    // @param polymer_type : if given, only read monomers of this type.
+    // @param non_natural_only : whether to only read monomers where
+    //   SYMBOL != NATURAL_ANALOG.
+    std::vector<MonomerInfo> getMonomers(std::initializer_list<sqlite3*> dbs,
+                                         std::optional<ChainType> polymer_type,
                                          bool non_natural_only) const;
 
     // this is private because we don't want to allow managing

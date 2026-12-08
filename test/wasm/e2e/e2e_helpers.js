@@ -9,6 +9,12 @@ export const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 
  * loaded and the canvas to be visible.
  */
 export async function waitForSketcherReady(page) {
+  // Window activation must not change the hovered atom/bond for a shortcut.
+  await page.addInitScript(() => {
+    document.addEventListener('pointermove', ({ clientX, clientY }) => {
+      window.__sketcherPlaywrightPointer = { x: clientX, y: clientY };
+    });
+  });
   await page.goto('/wasm_shell.html');
   await page.waitForFunction(() => typeof window.Module !== 'undefined', undefined, {
     timeout: 20000,
@@ -19,10 +25,32 @@ export async function waitForSketcherReady(page) {
 }
 
 /**
- * Focus the shadow DOM canvas so keyboard events reach Qt.
+ * Activate a Qt window through its inert top edge, preserving the pointer.
+ * Browser focus alone does not reactivate a Qt 6.7 window after popup closure.
+ */
+export async function activateQtWindow(page, qtWindow) {
+  const pointer = await page.evaluate(() => window.__sketcherPlaywrightPointer);
+  const bounds = await qtWindow.boundingBox();
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + 5);
+  if (pointer) await page.mouse.move(pointer.x, pointer.y);
+}
+
+/** Focus the browser element Qt uses to receive keyboard input. */
+export async function focusQtWindow(page, qtWindow) {
+  const input = qtWindow.locator('input.qt-window-input-element');
+  await ((await input.count()) ? input : qtWindow.locator('canvas')).focus();
+}
+
+/**
+ * Focus the drawing window so keyboard events reach Qt in both Qt 6.7 and 6.12.
  */
 export async function focusCanvas(page) {
-  await page.locator('#screen canvas').focus();
+  const qtWindow = page.locator('[id^="qt-window-"]').first();
+  const alreadyFocused = await qtWindow.evaluate((element) =>
+    element.contains(element.getRootNode().activeElement),
+  );
+  if (!alreadyFocused) await activateQtWindow(page, qtWindow);
+  await focusQtWindow(page, qtWindow);
 }
 
 /**
@@ -88,9 +116,14 @@ async function callBridge(page, name, arg) {
  *   "atom:<index>"         an atom, by 0-based index into the molecule
  *   "bond:<index>"         a bond, by 0-based index into the molecule
  *   "menu:<name or text>"  a row of an already-open context menu
+ *   "table_row:<objectName>:<row>"
+ *                          a row of a visible table, scrolled into view, with
+ *                          its "cells" (visible columns' text), "selected"
+ *                          and "current" state
  *   A widget whose text the user can read also reports "text" — a caption, a
  *   combo box's current item, or a line edit's or spin box's contents — and a
- *   button also reports "checked" and "toolTip".
+ *   button also reports "checked" and "toolTip". A table reports "rowCount",
+ *   its visible column "headers", "selectedRow" and "currentRow" (-1 for none).
  */
 export async function getRect(page, selector) {
   const encoded = await callBridge(page, '_sketcher_get_rect', selector);
@@ -115,6 +148,25 @@ export async function requireRect(page, selector) {
     throw new Error(`Nothing visible matches "${selector}"`);
   }
   return rect;
+}
+
+/**
+ * Resize the browser viewport and wait for Qt to see the new canvas size,
+ * which only happens once the browser's ResizeObserver fires
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {number} width
+ * @param {number} height
+ */
+export async function setViewportSize(page, width, height) {
+  const before = await requireRect(page, 'widget:view');
+  await page.setViewportSize({ width, height });
+  await expect
+    .poll(async () => {
+      const view = await getRect(page, 'widget:view');
+      return view !== null && (view.width !== before.width || view.height !== before.height);
+    })
+    .toBe(true);
 }
 
 /**
@@ -174,7 +226,7 @@ export async function loadStructure(page, text) {
  * @param {import('@playwright/test').Page} page
  * @param {string} format - a key of Module.Format, e.g. "MDL_MOLV3000"
  */
-async function getExportedText(page, format) {
+export async function getExportedText(page, format) {
   return page.evaluate((name) => Module.sketcher_export_text(Module.Format[name]), format);
 }
 
@@ -580,6 +632,10 @@ export async function openContextMenu(page, selector, ...path) {
  * is. Everything else, popup widgets included, gets a real mouse event.
  *
  * Throws if no action matches or the match is disabled.
+ *
+ * Many menu actions that open a dialog are connected with a queued connection
+ * (SKETCH-2653), so the dialog may not be showing yet when this returns. Wait
+ * for it, e.g. with expectDialog(), before querying its widgets.
  *
  * @param {import('@playwright/test').Page} page
  * @param {string} nameOrText - objectName, or the row's visible text

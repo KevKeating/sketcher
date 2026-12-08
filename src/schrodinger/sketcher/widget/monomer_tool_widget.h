@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
@@ -12,7 +13,6 @@
 #include "schrodinger/sketcher/widget/abstract_draw_tool_widget.h"
 
 class QAbstractButton;
-class QAction;
 class QWidget;
 
 namespace Ui
@@ -33,10 +33,12 @@ namespace sketcher
 {
 
 enum class AminoAcidTool;
+enum class MonomerToolType;
 enum class NucleicAcidTool;
-class AminoAcidSymbolPopup;
 class CustomNucleotidePopup;
-class NucleicAcidSymbolPopup;
+class MonomerDatabaseFilter;
+class MonomerDatabasePopup;
+class MonomerSymbolPopup;
 class NucleotidePopup;
 
 /**
@@ -54,9 +56,60 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
     void updateWidgetsEnabled() override;
     std::unordered_set<QAbstractButton*> getCheckableButtons() override;
 
+    /**
+     * Activate a database monomer, or use it to mutate the canvas selection.
+     * The side-bar page switches to match the monomer: PEPTIDE monomers use
+     * the amino acid page, RNA monomers use the nucleic acid page, and CHEM
+     * monomers use chem_page. The monomer becomes that page's last-used
+     * database monomer.
+     *  - Without a canvas selection, the monomer becomes the active draw tool,
+     *    and so the page's last monomeric draw tool.
+     *  - With a canvas selection, the selected monomers of a matching type are
+     *    mutated, and the draw tool is left unchanged.
+     * Either way, the page's AMINO_ACID_TOOL or NUCLEIC_ACID_TOOL is left
+     * alone, so it still names the page's last standard monomer button.
+     *
+     * @param monomer The database monomer. Nothing happens if its symbol is
+     * empty.
+     * @param chem_page The page to use for a CHEM monomer, which belongs on
+     * either page. Defaults to the current page (MONOMER_TOOL_TYPE). Pass it
+     * when restoring a page's monomer before the model has switched to that
+     * page.
+     */
+    void activateMonomerDbMonomer(
+        const rdkit_extensions::MonomerID& monomer,
+        std::optional<MonomerToolType> chem_page = std::nullopt);
+
+    /**
+     * Set whether the Monomer Database popup's Load Database... (or Update
+     * Database...) link is visible. This applies even if the popup hasn't
+     * been created yet.
+     */
+    void setLoadMonomerDatabaseVisible(bool visible);
+
   protected:
-    /** Rebuild monomer analog popups from the current monomer database. */
-    void updateMonomerButtons();
+    /**
+     * Create the long-press popups of the standard monomer buttons. Their
+     * monomers come from the core monomer database, so they never change.
+     */
+    void buildMonomerSymbolPopups();
+
+    /**
+     * Update the long-press popups from the current monomer database: their
+     * tooltips, whether they offer the Monomer Database popup, and whether
+     * their buttons have a popup at all, along with the buttons' tooltips.
+     * This reads the database once for all of the popups. It never changes
+     * the popups' monomers, the buttons' monomers or the model.
+     */
+    void updateMonomerSymbolPopups();
+
+    /**
+     * Respond to the user clicking a long-press popup's Monomer Database entry
+     * by showing the Monomer Database popup with the given filter
+     * @param filter The popup's filter (see
+     * MonomerSymbolPopup::getMonomerDatabaseFilter())
+     */
+    void onMonomerDatabaseRequested(const MonomerDatabaseFilter& filter);
 
     std::unique_ptr<Ui::MonomerToolWidget> ui;
     boost::bimap<QAbstractButton*, AminoAcidTool> m_button_amino_acid_bimap;
@@ -64,9 +117,9 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
     NucleotidePopup* m_rna_popup = nullptr;
     NucleotidePopup* m_dna_popup = nullptr;
     CustomNucleotidePopup* m_custom_nt_popup = nullptr;
-    std::unordered_map<QAbstractButton*, AminoAcidSymbolPopup*>
+    std::unordered_map<QAbstractButton*, MonomerSymbolPopup*>
         m_amino_acid_symbol_popups;
-    std::unordered_map<QAbstractButton*, NucleicAcidSymbolPopup*>
+    std::unordered_map<QAbstractButton*, MonomerSymbolPopup*>
         m_nucleic_acid_symbol_popups;
 
     /**
@@ -79,17 +132,6 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
      * Respond to the user clicking on a specific amino acid
      */
     void onAminoAcidClicked(QAbstractButton* button);
-
-    /**
-     * Open the dialog for sketching a custom monomer of the specified type.
-     */
-    void sketchCustomMonomer(rdkit_extensions::ChainType chain_type);
-
-    /**
-     * Update the first custom-monomer menu action for the active monomer tab.
-     */
-    void
-    setCustomMonomerActionChainType(rdkit_extensions::ChainType chain_type);
 
     /**
      * Respond the the user clicking OK in the custom monomer dialog
@@ -106,13 +148,23 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
     void onNucleicAcidClicked(QAbstractButton* button);
 
     /**
-     * Activate the remembered database monomer from either unclassified
-     * button.
+     * Respond to the user clicking the Monomer Database button by showing the
+     * Monomer Database popup, or by closing it if it's already open
      */
-    void activateMonomerDbMonomer(QAbstractButton* button);
+    void onMonomerDbButtonClicked();
 
-    rdkit_extensions::MonomerID
-    getMonomerDbMonomerForButton(QAbstractButton* button) const;
+    /**
+     * Respond to the user clicking the last-used database monomer button by
+     * activating the current page's last-used database monomer, if there is
+     * one
+     */
+    void onMonomerDbLastUsedButtonClicked();
+
+    /**
+     * @return The Monomer Database popup, which is created the first time
+     * this is called
+     */
+    MonomerDatabasePopup* getMonomerDatabasePopup();
 
     /**
      * Respond to the user clicking on a specific monomeric connection button
@@ -120,9 +172,9 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
     void onConnectionButtonClicked(int button_id);
 
   private:
-    QAction* m_custom_monomer_action = nullptr;
-    rdkit_extensions::ChainType m_custom_monomer_chain_type;
     boost::signals2::scoped_connection m_database_connection;
+    MonomerDatabasePopup* m_monomer_db_popup = nullptr;
+    bool m_load_monomer_database_visible = true;
 };
 
 } // namespace sketcher

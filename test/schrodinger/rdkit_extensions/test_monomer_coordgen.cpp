@@ -16,6 +16,7 @@
 #include "schrodinger/rdkit_extensions/helm/to_rdkit.h"
 
 using helm::helm_to_rdkit;
+using schrodinger::rdkit_extensions::compute_linear_peptide_coords;
 using schrodinger::rdkit_extensions::compute_monomer_mol_coords;
 
 namespace bdata = boost::unit_test::data;
@@ -238,15 +239,15 @@ BOOST_DATA_TEST_CASE(
         {"PEPTIDE1{A.Y.V.[Orn].L.[dF].P.F.[dF].N}$PEPTIDE1,PEPTIDE1,10:R2-1:R1$"
          "$$",
          {{2.427051, 0},
-          {1.963525, -1.426585},
-          {0.75, -2.308263},
-          {-0.75, -2.308263},
-          {-1.963525, -1.426585},
-          {-2.427051, 0},
-          {-1.963525, 1.426585},
-          {-0.75, 2.308263},
+          {1.963525, 1.426585},
           {0.75, 2.308263},
-          {1.963525, 1.426585}}},
+          {-0.75, 2.308263},
+          {-1.963525, 1.426585},
+          {-2.427051, 0},
+          {-1.963525, -1.426585},
+          {-0.75, -2.308263},
+          {0.75, -2.308263},
+          {1.963525, -1.426585}}},
 
         // Interlocking disulfides can use two turns: C1 is on the top strand,
         // C6-C7 are together on the middle strand, and C12 is on the bottom.
@@ -334,31 +335,31 @@ BOOST_DATA_TEST_CASE(
          "PEPTIDE2,3:R1-8:R2|PEPTIDE2,PEPTIDE2,1:R3-15:R3|PEPTIDE2,PEPTIDE2,1:"
          "R1-16:R2|PEPTIDE2,PEPTIDE3,11:R3-14:R3|PEPTIDE3,PEPTIDE3,1:R3-15:R3|"
          "PEPTIDE3,PEPTIDE3,1:R1-17:R2$$$",
-         {{3.295433, 1.467221},    {3.607301, 0},
-          {3.295433, -1.467221},   {2.413755, -2.680747},
-          {1.114717, -3.430747},   {-0.377066, -3.58754},
-          {-1.80365, -3.124014},   {-2.918368, -2.120318},
-          {-3.528473, -0.75},      {-3.528473, 0.75},
-          {-2.918368, 2.120318},   {-1.80365, 3.124014},
-          {-0.377066, 3.58754},    {1.114717, 3.430747},
-          {2.413755, 2.680747},    {3.905538, 2.83754},
-          {9.509234, -10.142301},  {9.821102, -8.675079},
-          {9.509234, -7.207858},   {8.627556, -5.994332},
-          {7.328518, -5.244332},   {5.836735, -5.08754},
-          {4.41015, -5.551065},    {3.295433, -6.554761},
-          {2.685328, -7.925079},   {2.685328, -9.425079},
-          {3.295433, -10.795397},  {4.41015, -11.799093},
-          {5.836735, -12.262619},  {7.328518, -12.105826},
-          {8.627556, -11.355826},  {10.119339, -11.512619},
-          {5.476149, -15.882937},  {5.788017, -17.350158},
-          {5.476149, -18.81738},   {4.594471, -20.030905},
-          {3.295433, -20.780905},  {1.80365, -20.937698},
-          {0.377066, -20.474172},  {-0.737652, -19.470477},
-          {-1.347757, -18.100158}, {-1.347757, -16.600158},
-          {-0.737652, -15.22984},  {0.377066, -14.226144},
-          {1.80365, -13.762619},   {3.295433, -13.919411},
-          {4.594471, -14.669411},  {5.807997, -13.787734},
-          {6.689675, -15.001259}}},
+         {{3.607301, 0},           {3.295433, 1.467221},
+          {2.413755, 2.680747},    {1.114717, 3.430747},
+          {-0.377066, 3.58754},    {-1.80365, 3.124014},
+          {-2.918368, 2.120318},   {-3.528473, 0.75},
+          {-3.528473, -0.75},      {-2.918368, -2.120318},
+          {-1.80365, -3.124014},   {-0.377066, -3.58754},
+          {1.114717, -3.430747},   {2.413755, -2.680747},
+          {3.295433, -1.467221},   {4.722018, -1.003696},
+          {9.549529, -8.675079},   {9.237661, -7.207858},
+          {8.355983, -5.994332},   {7.056945, -5.244332},
+          {5.565162, -5.08754},    {4.138578, -5.551065},
+          {3.02386, -6.554761},    {2.413755, -7.925079},
+          {2.413755, -9.425079},   {3.02386, -10.795397},
+          {4.138578, -11.799093},  {5.565162, -12.262619},
+          {7.056945, -12.105826},  {8.355983, -11.355826},
+          {9.237661, -10.142301},  {10.664246, -9.678775},
+          {5.332123, -17.350158},  {5.020255, -18.81738},
+          {4.138578, -20.030905},  {2.839539, -20.780905},
+          {1.347757, -20.937698},  {-0.078828, -20.474172},
+          {-1.193545, -19.470477}, {-1.80365, -18.100158},
+          {-1.80365, -16.600158},  {-1.193545, -15.22984},
+          {-0.078828, -14.226144}, {1.347757, -13.762619},
+          {2.839539, -13.919411},  {4.138578, -14.669411},
+          {5.020255, -15.882937},  {6.487477, -15.571069},
+          {6.799344, -17.038291}}},
 
         // CHEM polymers
         {"CHEM1{[SMCC]}|PEPTIDE1{L.M}|RNA1{R(C)P.R(A)P}$RNA1,PEPTIDE1,6:R2-1:"
@@ -475,16 +476,16 @@ BOOST_DATA_TEST_CASE(
           {3, 0},
           {4.5, 0},
           {6, 0},
-          {0, -6.5},
-          {1.5, -6.5},
-          {3, -6.5},
-          {4.5, -6.5},
-          {6, -6.5},
-          {7.5, -6.5},
-          {9, -6.5},
-          {10.5, -6.5},
-          {12, -6.5},
-          {13.5, -6.5}}}}),
+          {0, -3.5},
+          {1.5, -3.5},
+          {3, -3.5},
+          {4.5, -3.5},
+          {6, -3.5},
+          {7.5, -3.5},
+          {9, -3.5},
+          {10.5, -3.5},
+          {12, -3.5},
+          {13.5, -3.5}}}}),
 
     test_data)
 {
@@ -602,6 +603,32 @@ BOOST_AUTO_TEST_CASE(TestSingleIntrapolymerPairDoesNotCrash)
         "RNA1{R(A)P.R(C)P.R(G)P.R(A)P}$RNA1,RNA1,2:pair-8:pair$$$V2.0");
 
     BOOST_CHECK_NO_THROW(compute_monomer_mol_coords(*mol));
+}
+
+BOOST_AUTO_TEST_CASE(TestRenderPeptideLinearly)
+{
+    const auto default_mol =
+        helm_to_rdkit("PEPTIDE1{A.A.A.A.A.A.A.A.A.A.A.A}$$$$V2.0");
+    compute_monomer_mol_coords(*default_mol);
+    const auto& default_positions = default_mol->getConformer().getPositions();
+    BOOST_CHECK(std::any_of(
+        default_positions.begin(), default_positions.end(),
+        [](const auto& position) { return std::abs(position.y) > 0.01; }));
+
+    const auto mol =
+        helm_to_rdkit("PEPTIDE1{C.K.F.K.L.C.C.T.Y.A.G.C}$PEPTIDE1,PEPTIDE1,"
+                      "1:R3-7:R3|PEPTIDE1,PEPTIDE1,6:R3-12:R3$$$V2.0");
+
+    compute_linear_peptide_coords(*mol);
+
+    const auto& conformer = mol->getConformer();
+    BOOST_TEST(!conformer.is3D());
+    for (const auto* monomer : mol->atoms()) {
+        const auto& position = conformer.getAtomPos(monomer->getIdx());
+        BOOST_TEST(position.x == monomer->getIdx() * 1.5,
+                   boost::test_tools::tolerance(0.01));
+        BOOST_TEST(position.y == 0.0, boost::test_tools::tolerance(0.01));
+    }
 }
 
 BOOST_AUTO_TEST_CASE(TestChainsLeavingCycleStartInCardinalDirections)
@@ -818,9 +845,9 @@ BOOST_AUTO_TEST_CASE(FindAllConnectedMonomersOutsideRing)
     // that are encountered when walking the tree starting from each ring atom
     // and avoiding other atoms in the same ring.
     std::vector<std::vector<unsigned int>> ring_attachment_sizes = {
-        {0u, 0u, 0u, 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
-         16u}, // first ring
-        {0u, 0u, 0u, 0u, 0u, 0u, 0u, 17u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+        {16u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u,
+         0u}, // first ring
+        {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 17u, 0u, 0u, 0u, 0u, 0u,
          0u}}; // second ring
 
     for (size_t ring_idx = 0; ring_idx < rings.size(); ++ring_idx) {

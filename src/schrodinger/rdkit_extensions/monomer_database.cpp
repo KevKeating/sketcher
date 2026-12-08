@@ -188,17 +188,36 @@ inline std::vector<MonomerInfo> json_to_monomer_vector(std::string_view json)
     return boost::json::value_to<std::vector<MonomerInfo>>(parsed);
 }
 
-template <class value_getter_t>
-[[nodiscard]] auto get_info_from_database(sqlite3* custom_monomers_db,
-                                          sqlite3* core_monomers_db,
-                                          const std::string& sql,
-                                          value_getter_t return_val_converter)
+// Read every column of the statement's current row into a MonomerInfo
+[[nodiscard]] MonomerInfo read_monomer_info_row(sqlite3_stmt* stmt)
 {
+    MonomerInfo m;
+    for (int i = 0; i < sqlite3_column_count(stmt); ++i) {
+        auto key = sqlite3_column_name(stmt, i);
+        auto value = _sqlite3_column_cstring(stmt, i);
+        assign_monomer_info(m, key, value);
+    }
+    return m;
+}
+
+template <class value_getter_t> [[nodiscard]] auto
+get_info_from_database(sqlite3* custom_monomers_db, sqlite3* core_monomers_db,
+                       const std::string& sql,
+                       value_getter_t return_val_converter,
+                       std::optional<std::string> parameter = std::nullopt)
+{
+    // If present, parameter is bound to the statement's first "?" placeholder.
     sqlite3_stmt* stmt = nullptr;
     for (sqlite3* db : {custom_monomers_db, core_monomers_db}) {
         if (db != nullptr &&
             sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, NULL) == SQLITE_OK) {
             managed_stmt_t statement(stmt, &sqlite3_finalize);
+
+            if (parameter && sqlite3_bind_text(stmt, 1, parameter->c_str(), -1,
+                                               SQLITE_TRANSIENT) != SQLITE_OK) {
+                throw std::runtime_error(fmt::format(
+                    "Error binding monomer symbol: {}", sqlite3_errmsg(db)));
+            }
 
             // NOTE: Return the first result you see
             if (auto rc = sqlite3_step(stmt);
@@ -262,22 +281,21 @@ bind_and_execute_stmt(sqlite3* db, sqlite3_stmt* stmt, const MonomerInfo& m)
 }
 
 template <class T> std::string
-get_monomer_query_sql(std::string monomer_id,
-                      schrodinger::rdkit_extensions::ChainType polymer_type,
+get_monomer_query_sql(schrodinger::rdkit_extensions::ChainType polymer_type,
                       const T& selected)
 {
     static constexpr std::string_view template_{
-        "SELECT {0} FROM {5} WHERE {1}='{2}' AND {3}='{4}';"};
+        "SELECT {0} FROM {4} WHERE {1}='{2}' AND {3}=?;"};
 
     auto type_value = schrodinger::rdkit_extensions::toString(polymer_type);
-    boost::algorithm::trim(monomer_id);
 
     return fmt::format(template_, selected, polymer_type_column, type_value,
-                       symbol_column, monomer_id, monomer_defs_table);
+                       symbol_column, monomer_defs_table);
 }
 
 std::pair<std::string, std::string>
-canonicalize_monomer_smiles(const char* smiles)
+canonicalize_monomer_smiles(const char* smiles,
+                            const char* original_core_smiles = "")
 {
     using namespace RDKit::v2::SmilesParse;
     static const SmilesParserParams read_params{.removeHs = false,
@@ -316,17 +334,22 @@ canonicalize_monomer_smiles(const char* smiles)
         new_smiles = new_smiles.substr(0, pos);
     }
 
-    // after generating the SMILES, remove the "leaving atoms" for
-    // the CORE_SMILES field
-    mol->beginBatchEdit();
-    for (auto atom : mol->atoms()) {
-        if (atom->hasProp(RDKit::common_properties::molAtomMapNumber)) {
-            mol->removeAtom(atom);
+    std::string core_smiles;
+    if (original_core_smiles != nullptr && original_core_smiles[0] != '\0') {
+        core_smiles = original_core_smiles;
+    } else {
+        // Derive CORE_SMILES from the canonicalized SMILES when the user did
+        // not supply one.
+        auto core_mol = MolFromSmiles(new_smiles, read_params);
+        core_mol->beginBatchEdit();
+        for (auto atom : core_mol->atoms()) {
+            if (atom->hasProp(RDKit::common_properties::molAtomMapNumber)) {
+                core_mol->removeAtom(atom);
+            }
         }
+        core_mol->commitBatchEdit();
+        core_smiles = RDKit::MolToSmiles(*core_mol);
     }
-    mol->commitBatchEdit();
-
-    auto core_smiles = RDKit::MolToSmiles(*mol);
 
     return {new_smiles, core_smiles};
 }
@@ -334,7 +357,8 @@ canonicalize_monomer_smiles(const char* smiles)
 void canonicalize_db(sqlite3* db)
 {
     constexpr std::string_view sql_select =
-        "SELECT id, smiles FROM monomer_definitions ORDER BY id ASC;";
+        "SELECT id, smiles, core_smiles FROM monomer_definitions ORDER BY id "
+        "ASC;";
     constexpr std::string_view sql_update =
         "UPDATE monomer_definitions SET smiles=?, core_smiles=? WHERE id=?;";
 
@@ -371,8 +395,9 @@ void canonicalize_db(sqlite3* db)
             // column numbers used here are dictated by sql_select
             auto id = sqlite3_column_int(select_stmt, 0);
             auto smiles = _sqlite3_column_cstring(select_stmt, 1);
+            auto original_core_smiles = _sqlite3_column_cstring(select_stmt, 2);
             auto [new_smiles, new_core_smiles] =
-                canonicalize_monomer_smiles(smiles);
+                canonicalize_monomer_smiles(smiles, original_core_smiles);
 
             // Bind parameters to the UPDATE statement
             sqlite3_bind_text(update_stmt, 1, new_smiles.c_str(), -1,
@@ -398,7 +423,8 @@ void canonicalize_db(sqlite3* db)
 }
 
 std::pair<std::vector<std::string>, std::vector<std::string>>
-insert_monomers_from_json(sqlite3* db, std::string_view json)
+insert_monomers_from_json(sqlite3* db, std::string_view json,
+                          bool run_smiles_canonicalization = true)
 {
     // Prepare the INSERT statement once for reuse
     static constexpr std::string_view insert_sql =
@@ -474,17 +500,21 @@ insert_monomers_from_json(sqlite3* db, std::string_view json)
         // From here on, note that some of the reported fields (smiles,
         // core_smiles, pdbcode) may be different from the original inputs.
 
-        try {
-            // Make sure the SMILES/CORE_SMILES are canonical
-            // based on the current RDKit version.
-            auto [new_smiles, new_core_smiles] =
-                canonicalize_monomer_smiles(m.smiles.value().c_str());
-            m.smiles = new_smiles;
-            m.core_smiles = new_core_smiles;
-        } catch (const std::runtime_error&) {
-            failed.push_back(create_log_message(
-                m, i, "Could not canonicalize monomer SMILES"));
-            continue;
+        if (run_smiles_canonicalization) {
+            try {
+                // Canonicalize SMILES and derive CORE_SMILES only when the user
+                // did not supply it.
+                auto [new_smiles, new_core_smiles] =
+                    canonicalize_monomer_smiles(
+                        m.smiles.value().c_str(),
+                        m.core_smiles.value_or("").c_str());
+                m.smiles = new_smiles;
+                m.core_smiles = new_core_smiles;
+            } catch (const std::runtime_error&) {
+                failed.push_back(create_log_message(
+                    m, i, "Could not canonicalize monomer SMILES"));
+                continue;
+            }
         }
 
         if (!m.pdbcode.has_value()) {
@@ -771,8 +801,7 @@ void MonomerDatabase::loadMonomersFromSql(std::string_view sql)
         dumpToFile(db.get(), *custom_db_path);
     }
 
-    // Make sure the SMILES/CORE_SMILES are canonical
-    // based on the current RDKit version.
+    // Canonicalize SMILES and derive CORE_SMILES only when it was not supplied.
     canonicalize_db(db.get());
 
     swap_custom_monomers_db(db.release());
@@ -780,12 +809,14 @@ void MonomerDatabase::loadMonomersFromSql(std::string_view sql)
 }
 
 std::pair<std::vector<std::string>, std::vector<std::string>>
-MonomerDatabase::loadMonomersFromJson(std::string_view json)
+MonomerDatabase::loadMonomersFromJson(std::string_view json,
+                                      bool run_smiles_canonicalization)
 {
 
     managed_db_t db = create_empty_monomer_db();
 
-    auto result = insert_monomers_from_json(db.get(), json);
+    auto result =
+        insert_monomers_from_json(db.get(), json, run_smiles_canonicalization);
 
     if (auto custom_db_path = getMonomerDbPath(); custom_db_path.has_value()) {
         dumpToFile(db.get(), *custom_db_path);
@@ -835,8 +866,7 @@ void MonomerDatabase::loadMonomersFromSQLiteFile(
         throw std::runtime_error(msg);
     }
 
-    // Make sure the SMILES/CORE_SMILES are canonical
-    // based on the current RDKit version.
+    // Canonicalize SMILES and derive CORE_SMILES only when it was not supplied.
     canonicalize_db(db.get());
 
     swap_custom_monomers_db(db.release());
@@ -952,14 +982,14 @@ std::vector<std::string> MonomerDatabase::getDbFields() const
 opt_string_t MonomerDatabase::getMonomerSmiles(const std::string& monomer_id,
                                                ChainType polymer_type) const
 {
-    auto sql = get_monomer_query_sql(monomer_id, polymer_type, smiles_column);
+    auto sql = get_monomer_query_sql(polymer_type, smiles_column);
 
     auto smiles_getter = [](sqlite3_stmt* stmt) -> opt_string_t {
         return std::make_optional(_sqlite3_column_cstring(stmt, 0));
     };
 
     return get_info_from_database(m_custom_monomers_db, m_core_monomers_db, sql,
-                                  smiles_getter);
+                                  smiles_getter, boost::trim_copy(monomer_id));
 }
 
 std::optional<MonomerID> MonomerDatabase::findMonomerBySmiles(
@@ -1026,14 +1056,14 @@ std::optional<MonomerID> MonomerDatabase::findMonomerBySmiles(
 opt_string_t MonomerDatabase::getNaturalAnalog(const std::string& monomer_id,
                                                ChainType polymer_type) const
 {
-    auto sql = get_monomer_query_sql(monomer_id, polymer_type, analog_column);
+    auto sql = get_monomer_query_sql(polymer_type, analog_column);
 
     auto analog_getter = [](sqlite3_stmt* stmt) -> opt_string_t {
         return std::make_optional(_sqlite3_column_cstring(stmt, 0));
     };
 
     return get_info_from_database(m_custom_monomers_db, m_core_monomers_db, sql,
-                                  analog_getter);
+                                  analog_getter, boost::trim_copy(monomer_id));
 }
 
 [[nodiscard]] MonomerDatabase::helm_info_t
@@ -1065,7 +1095,7 @@ MonomerDatabase::getHelmInfo(const std::string& pdb_code) const
 MonomerDatabase::getPdbCode(const std::string& monomer_id,
                             ChainType polymer_type) const
 {
-    auto sql = get_monomer_query_sql(monomer_id, polymer_type, pdb_code_column);
+    auto sql = get_monomer_query_sql(polymer_type, pdb_code_column);
 
     auto pdb_code_getter = [](sqlite3_stmt* stmt) -> opt_string_t {
         if (sqlite3_column_type(stmt, 0) == SQLITE_NULL) {
@@ -1075,7 +1105,8 @@ MonomerDatabase::getPdbCode(const std::string& monomer_id,
     };
 
     return get_info_from_database(m_custom_monomers_db, m_core_monomers_db, sql,
-                                  pdb_code_getter);
+                                  pdb_code_getter,
+                                  boost::trim_copy(monomer_id));
 }
 
 [[nodiscard]] std::string
@@ -1121,21 +1152,16 @@ MonomerInfo MonomerDatabase::getMonomerInfo(const std::string& monomer_id,
     // We don't want "SELECT *", as that would include the "ID" column,
     // which is meaningless and not part of the MonomerInfo schema.
     auto fields = fmt::format("{}", fmt::join(getDbFields(), ", "));
-    auto sql = get_monomer_query_sql(monomer_id, polymer_type, fields);
+    auto sql = get_monomer_query_sql(polymer_type, fields);
 
     auto monomer_info_getter =
         [](sqlite3_stmt* stmt) -> std::optional<MonomerInfo> {
-        auto m = std::make_optional<MonomerInfo>();
-        for (int i = 0; i < sqlite3_column_count(stmt); ++i) {
-            auto key = sqlite3_column_name(stmt, i);
-            auto value = _sqlite3_column_cstring(stmt, i);
-            assign_monomer_info(*m, key, value);
-        }
-        return m;
+        return read_monomer_info_row(stmt);
     };
 
     if (auto ret = get_info_from_database(
-            m_custom_monomers_db, m_core_monomers_db, sql, monomer_info_getter);
+            m_custom_monomers_db, m_core_monomers_db, sql, monomer_info_getter,
+            boost::trim_copy(monomer_id));
         ret.has_value()) {
         return *ret;
     }
@@ -1159,14 +1185,9 @@ MonomerDatabase::getMonomerInfoBySmiles(const std::string& smiles) const
     auto sql = fmt::format("SELECT {} FROM {} WHERE {}='{}';", fields,
                            monomer_defs_table, smiles_column, escaped_smiles);
 
-    auto monomer_info_getter = [](sqlite3_stmt* stmt) {
-        auto m = std::make_optional<MonomerInfo>();
-        for (int i = 0; i < sqlite3_column_count(stmt); ++i) {
-            auto key = sqlite3_column_name(stmt, i);
-            auto value = _sqlite3_column_cstring(stmt, i);
-            assign_monomer_info(*m, key, value);
-        }
-        return m;
+    auto monomer_info_getter =
+        [](sqlite3_stmt* stmt) -> std::optional<MonomerInfo> {
+        return read_monomer_info_row(stmt);
     };
 
     if (auto ret = get_info_from_database(
@@ -1318,6 +1339,9 @@ MonomerDatabase::getComplexMonomerQueries() const
 {
     using namespace RDKit::v2::SmilesParse;
     static auto residue_query = MolFromSmarts("N[C;H,H2]C(=O)[O,N]");
+    // A cysteine with a heavy atom on the sulfur (other than the R3 dummy).
+    static auto s_substituted_cysteine_query =
+        MolFromSmarts("N[CX4H]([CX4H2][SX2][!#0;!#1])C=O");
 
     // Return the atom indices for the R1 and R2 attachment points (either
     // one may be missing).
@@ -1344,6 +1368,12 @@ MonomerDatabase::getComplexMonomerQueries() const
     // Roughly: a monomer is complex unless it matches the residue_query
     // pattern once and has r1 and r2 four bonds apart, or is tiny.
     auto is_complex = [&](auto& mol) {
+        // toMonomeric() partitions structures using a generic cysteine query
+        // that would claim the sulfur and leave its substituent behind as a
+        // separate monomer, so these need to be matched as a whole.
+        if (!SubstructMatch(mol, *s_substituted_cysteine_query).empty()) {
+            return true;
+        }
         auto matches = SubstructMatch(mol, *residue_query);
         if (matches.size() == 1) {
             // Look at distance between mapping numbers
@@ -1426,11 +1456,15 @@ void MonomerDatabase::onDatabaseChanged()
     m_database_changed();
 }
 
-[[nodiscard]] std::unordered_map<std::string, std::vector<MonomerInfo>>
-MonomerDatabase::getMonomersByNaturalAnalog(ChainType polymer_type) const
+/**
+ * @return the given monomers grouped by their natural analog, in their
+ * original order. Monomers without a natural analog are skipped.
+ */
+static std::unordered_map<std::string, std::vector<MonomerInfo>>
+group_by_natural_analog(std::vector<MonomerInfo> monomers)
 {
     std::unordered_map<std::string, std::vector<MonomerInfo>> result;
-    for (auto& monomer : getMonomers(polymer_type, true)) {
+    for (auto& monomer : monomers) {
         if (monomer.natural_analog) {
             result[*monomer.natural_analog].push_back(std::move(monomer));
         }
@@ -1438,45 +1472,77 @@ MonomerDatabase::getMonomersByNaturalAnalog(ChainType polymer_type) const
     return result;
 }
 
-std::vector<MonomerInfo>
-MonomerDatabase::getMonomersByPolymerType(ChainType polymer_type) const
+[[nodiscard]] std::unordered_map<std::string, std::vector<MonomerInfo>>
+MonomerDatabase::getMonomersByNaturalAnalog(ChainType polymer_type) const
 {
-    return getMonomers(polymer_type, false);
+    return group_by_natural_analog(getMonomers(
+        {m_core_monomers_db, m_custom_monomers_db}, polymer_type, true));
+}
+
+std::unordered_map<std::string, std::vector<MonomerInfo>>
+MonomerDatabase::getCoreMonomersByNaturalAnalog(ChainType polymer_type) const
+{
+    return group_by_natural_analog(
+        getMonomers({m_core_monomers_db}, polymer_type, true));
 }
 
 std::vector<MonomerInfo>
-MonomerDatabase::getMonomers(ChainType polymer_type,
+MonomerDatabase::getMonomersByPolymerType(ChainType polymer_type) const
+{
+    return getMonomers({m_core_monomers_db, m_custom_monomers_db}, polymer_type,
+                       false);
+}
+
+std::vector<MonomerInfo> MonomerDatabase::getCustomMonomers() const
+{
+    return getMonomers({m_custom_monomers_db}, std::nullopt, false);
+}
+
+std::vector<MonomerInfo> MonomerDatabase::getCoreMonomers() const
+{
+    return getMonomers({m_core_monomers_db}, std::nullopt, false);
+}
+
+std::vector<MonomerInfo>
+MonomerDatabase::getMonomers(std::initializer_list<sqlite3*> dbs,
+                             std::optional<ChainType> polymer_type,
                              bool non_natural_only) const
 {
-    auto type_value = toString(polymer_type);
-    auto sql = fmt::format(
-        "SELECT {} FROM {} WHERE {}=?{};", fmt::join(getDbFields(), ", "),
-        monomer_defs_table, polymer_type_column,
-        non_natural_only
-            ? fmt::format(" AND {} != {}", symbol_column, analog_column)
-            : "");
+    std::vector<std::string> conditions;
+    if (polymer_type.has_value()) {
+        conditions.push_back(fmt::format("{}=?", polymer_type_column));
+    }
+    if (non_natural_only) {
+        conditions.push_back(
+            fmt::format("{} != {}", symbol_column, analog_column));
+    }
+    auto where_clause =
+        conditions.empty()
+            ? std::string()
+            : fmt::format(" WHERE {}", fmt::join(conditions, " AND "));
+    auto sql =
+        fmt::format("SELECT {} FROM {}{};", fmt::join(getDbFields(), ", "),
+                    monomer_defs_table, where_clause);
+    auto type_value =
+        polymer_type.has_value() ? toString(*polymer_type) : std::string();
 
     std::vector<MonomerInfo> result;
 
     sqlite3_stmt* stmt = nullptr;
-    for (sqlite3* db : {m_core_monomers_db, m_custom_monomers_db}) {
+    for (sqlite3* db : dbs) {
         if (db == nullptr ||
             sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, NULL) != SQLITE_OK) {
             continue;
         }
-        sqlite3_bind_text(stmt, 1, type_value.c_str(), -1, SQLITE_TRANSIENT);
         managed_stmt_t statement(stmt, &sqlite3_finalize);
+        if (polymer_type.has_value()) {
+            sqlite3_bind_text(stmt, 1, type_value.c_str(), -1,
+                              SQLITE_TRANSIENT);
+        }
 
         for (auto rc = sqlite3_step(stmt); rc == SQLITE_ROW;
              rc = sqlite3_step(stmt)) {
-
-            MonomerInfo m;
-            for (int i = 0; i < sqlite3_column_count(stmt); ++i) {
-                auto key = sqlite3_column_name(stmt, i);
-                auto value = _sqlite3_column_cstring(stmt, i);
-                assign_monomer_info(m, key, value);
-            }
-            result.push_back(std::move(m));
+            result.push_back(read_monomer_info_row(stmt));
         }
     }
 

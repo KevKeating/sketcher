@@ -4,8 +4,20 @@
 
 #define BOOST_TEST_MODULE sketcher_image_generation
 
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 #include <rdkit/GraphMol/GraphMol.h>
+#include <QFont>
+#include <QGraphicsItem>
+#include <QGraphicsSimpleTextItem>
 #include <QList>
+#include <QLineF>
+#include <QPainter>
+#include <QSvgRenderer>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 #include <boost/filesystem.hpp>
 #include <boost/test/framework.hpp>
 #include <boost/test/tools/floating_point_comparison.hpp>
@@ -16,6 +28,12 @@
 #include "schrodinger/rdkit_extensions/helm/monomer_coordgen.h"
 #include "schrodinger/sketcher/image_generation.h"
 #include "schrodinger/sketcher/molviewer/scene.h"
+#include "schrodinger/sketcher/molviewer/abstract_atom_or_monomer_item.h"
+#include "schrodinger/sketcher/molviewer/abstract_bond_or_connector_item.h"
+#include "schrodinger/sketcher/molviewer/constants.h"
+#include "schrodinger/sketcher/molviewer/coord_utils.h"
+#include "schrodinger/sketcher/molviewer/monomer_attachment_point_labels.h"
+#include "shared_test_helpers.h"
 #include "test_common.h"
 
 using boost::unit_test::framework::current_test_case;
@@ -80,28 +98,131 @@ BOOST_AUTO_TEST_CASE(test_image_gen_unknown_monomer)
     BOOST_TEST(!get_qimage(helm, opts).isNull());
 }
 
+/**
+ * Check actual bead bounds and model backbone clearance for a horizontal
+ * peptide. Return its edge-to-edge gaps for comparison across label sizes.
+ */
+static std::vector<qreal> check_peptide_geometry(const TestScene& scene)
+{
+    const auto mol = scene.m_mol_model->getMol();
+    const auto& conformer = mol->getConformer();
+    std::vector<QRectF> bounds;
+    for (const auto* atom : mol->atoms()) {
+        const auto* item = scene.getGraphicsItemForAtom(atom);
+        BOOST_CHECK_SMALL(
+            QLineF(item->scenePos(),
+                   to_scene_xy(conformer.getAtomPos(atom->getIdx())))
+                .length(),
+            1e-6);
+        bounds.push_back(item->sceneBoundingRect());
+    }
+    for (size_t i = 0; i < bounds.size(); ++i) {
+        for (size_t j = i + 1; j < bounds.size(); ++j) {
+            BOOST_TEST_CONTEXT("beads " << i << " and " << j)
+            {
+                BOOST_CHECK(!bounds[i].intersects(bounds[j]));
+            }
+        }
+    }
+
+    std::vector<qreal> gaps;
+    const auto connectors =
+        scene.getInteractiveItems(InteractiveItemFlag::MONOMER_CONNECTOR);
+    BOOST_REQUIRE_EQUAL(connectors.size(), mol->getNumBonds());
+    for (const auto* item : connectors) {
+        const auto* connector =
+            static_cast<const AbstractBondOrConnectorItem*>(item);
+        const auto* bond = connector->getBond();
+        const auto& start = bounds[bond->getBeginAtomIdx()];
+        const auto& end = bounds[bond->getEndAtomIdx()];
+        const QLineF line(
+            to_scene_xy(conformer.getAtomPos(bond->getBeginAtomIdx())),
+            to_scene_xy(conformer.getAtomPos(bond->getEndAtomIdx())));
+        BOOST_CHECK_SMALL(line.dy(), 1e-6);
+        const auto gap = std::max(start.left(), end.left()) -
+                         std::min(start.right(), end.right());
+        BOOST_CHECK_GT(gap, std::min(start.height(), end.height()) * 0.25);
+        gaps.push_back(gap);
+
+        // The hover tool uses this same factory. Inspect actual text items so
+        // sufficient connector length alone cannot hide an AP label collision.
+        auto labels = create_attachment_point_labels_for_connector(
+            bond, false, BOUND_AP_LABEL_COLOR, scene.m_fonts, &scene);
+        BOOST_CHECK_EQUAL(labels.size(), 2);
+        for (const auto* label : labels) {
+            const auto rect = get_label_ink_rect(
+                *static_cast<const QGraphicsSimpleTextItem*>(label));
+            for (const auto& bead : bounds) {
+                BOOST_CHECK(!rect.intersects(bead));
+            }
+        }
+        if (labels.size() == 2) {
+            BOOST_CHECK(
+                !get_label_ink_rect(
+                     *static_cast<const QGraphicsSimpleTextItem*>(labels[0]))
+                     .intersects(get_label_ink_rect(
+                         *static_cast<const QGraphicsSimpleTextItem*>(
+                             labels[1]))));
+        }
+        qDeleteAll(labels);
+    }
+    std::sort(gaps.begin(), gaps.end());
+    return gaps;
+}
+
 BOOST_AUTO_TEST_CASE(test_initial_large_monomer_labels_expand_layout)
 {
-    // An inline monomer keeps this test independent of the external monomer
-    // database while still producing a bead wider than the default size.
+    // Inline monomers avoid dependence on an external monomer database.
     const std::string inline_monomer = "[O=C([C@H](CSCCN[H:3])N[H:1])[OH:2]]";
-    const std::string helm =
-        "PEPTIDE1{" + inline_monomer + "." + inline_monomer + "}$$$$V2.0";
-    auto scene = TestScene::getScene();
-    import_mol_text(scene->m_mol_model, helm);
-
-    const auto get_first_bond_length = [&]() {
-        const auto& conformer = scene->m_mol_model->getMol()->getConformer();
-        return (conformer.getAtomPos(0) - conformer.getAtomPos(1)).length();
-    };
-    BOOST_TEST(get_first_bond_length() >
-               2 * rdkit_extensions::MONOMER_MINIMUM_SIZE);
-
-    // Coordinate regeneration starts from the default layout, so it must
-    // reapply the measured label sizes rather than treating them as current.
-    scene->m_mol_model->regenerateCoordinates();
-    BOOST_TEST(get_first_bond_length() >
-               2 * rdkit_extensions::MONOMER_MINIMUM_SIZE);
+    std::vector<qreal> standard_gaps;
+    for (int long_count : {0, 1, 2}) {
+        BOOST_TEST_CONTEXT("long label count " << long_count)
+        {
+            std::string helm = "PEPTIDE1{A.";
+            for (int i = 0; i < 2; ++i) {
+                helm += (i < long_count ? inline_monomer : "A") + ".";
+            }
+            helm += "A.A}$$$$V2.0";
+            auto scene = TestScene::getScene();
+            import_mol_text(scene->m_mol_model, helm);
+            BOOST_REQUIRE_EQUAL(scene->m_mol_model->getMol()->getNumAtoms(), 5);
+            const auto exported = get_mol_text(scene->m_mol_model,
+                                               rdkit_extensions::Format::HELM);
+            for (int cleanup_count : {0, 1, 2}) {
+                BOOST_TEST_CONTEXT("cleanup count " << cleanup_count)
+                {
+                    const auto previous = scene->m_mol_model->getMol()
+                                              ->getConformer()
+                                              .getPositions();
+                    if (cleanup_count > 0) {
+                        scene->m_mol_model->regenerateCoordinates();
+                    }
+                    const auto gaps = check_peptide_geometry(*scene);
+                    if (long_count == 0 && cleanup_count == 0) {
+                        standard_gaps = gaps;
+                    }
+                    BOOST_REQUIRE_EQUAL(gaps.size(), standard_gaps.size());
+                    for (size_t i = 0; i < gaps.size(); ++i) {
+                        BOOST_CHECK_GT(gaps[i], standard_gaps[i] * 0.8);
+                        BOOST_CHECK_LT(gaps[i], standard_gaps[i] * 1.2);
+                    }
+                    BOOST_CHECK_EQUAL(
+                        get_mol_text(scene->m_mol_model,
+                                     rdkit_extensions::Format::HELM),
+                        exported);
+                    if (cleanup_count == 2) {
+                        const auto& current = scene->m_mol_model->getMol()
+                                                  ->getConformer()
+                                                  .getPositions();
+                        for (size_t i = 0; i < current.size(); ++i) {
+                            BOOST_CHECK_SMALL(
+                                (current[i] - previous[i]).length(), 1e-6);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(test_get_image_bytes_from_scene)
@@ -114,6 +235,30 @@ BOOST_AUTO_TEST_CASE(test_get_image_bytes_from_scene)
     test_scene->m_mol_model->clear();
     import_reaction_text(test_scene->m_mol_model, "CC.CC>>CC");
     BOOST_TEST(get_image_bytes(*test_scene, ImageFormat::PNG, opts).size() > 0);
+}
+
+BOOST_AUTO_TEST_CASE(test_render_peptide_linearly)
+{
+    const std::string helm = "PEPTIDE1{A.A.A.A.A.A.A.A.A.A.A.A}$$$$V2.0";
+
+    RenderOptions default_opts;
+    const auto default_svg =
+        get_image_bytes(helm, ImageFormat::SVG, default_opts);
+
+    RenderOptions linear_opts;
+    linear_opts.render_peptides_linearly = true;
+    const auto linear_svg =
+        get_image_bytes(helm, ImageFormat::SVG, linear_opts);
+
+    BOOST_TEST(!linear_svg.isEmpty());
+    BOOST_CHECK(linear_svg != default_svg);
+
+    auto mol = rdkit_extensions::to_rdkit(helm, rdkit_extensions::Format::HELM);
+    const auto linear_mol_svg =
+        get_image_bytes(*mol, ImageFormat::SVG, linear_opts);
+    BOOST_TEST(!linear_mol_svg.isEmpty());
+    BOOST_CHECK(linear_mol_svg != default_svg);
+    BOOST_CHECK_EQUAL(mol->getNumConformers(), 0);
 }
 
 BOOST_AUTO_TEST_CASE(test_highlighting)
@@ -142,6 +287,122 @@ BOOST_AUTO_TEST_CASE(test_highlighting)
 
     auto qimage = get_qimage(*rdmol, opts);
     BOOST_TEST(!qimage.allGray());
+}
+
+BOOST_AUTO_TEST_CASE(test_atom_label_halo_color_and_opacity)
+{
+    // This insertSubstitutions call works around a Qt bug and allows
+    // QSvgRenderer to use the correct font: The generated SVG uses a list of
+    // names in the font-family attribute, but QSvgRenderer incorrectly
+    // interprets the comma-separated list as a single font name. (See
+    // QTBUG-120270 and QTBUG-146716.) This call tells QFont to use the correct
+    // font when it encounters this mis-parsed font name.
+    QFont::insertSubstitutions(FONT_LIST.join(","), FONT_LIST);
+    for (const auto* smiles : {"O", "N", "S", "[O-]", "[Mg+2]", "[Ne]"}) {
+        for (int font_size : {18, 36}) {
+            for (bool svg : {false, true}) {
+                BOOST_TEST_CONTEXT(smiles << ", font size " << font_size
+                                          << ", SVG " << svg)
+                {
+                    RenderOptions opts;
+                    opts.font_size = font_size;
+                    opts.scale = 2;
+                    auto render = [&](RenderOptions options,
+                                      bool hide_labels = false) {
+                        if (!svg) {
+                            if (hide_labels) {
+                                options.rdatom_index_to_line_color[0] =
+                                    Qt::transparent;
+                            }
+                            return get_qimage(smiles, options);
+                        }
+                        auto svg_data =
+                            get_image_bytes(smiles, ImageFormat::SVG, options);
+                        if (hide_labels) {
+                            // Avoid QRegularExpression here: PCRE2's JIT can
+                            // read past the SVG buffer under Valgrind.
+                            QXmlStreamReader reader(svg_data);
+                            QByteArray without_labels;
+                            QXmlStreamWriter writer(&without_labels);
+                            while (!reader.atEnd()) {
+                                reader.readNext();
+                                if (reader.isStartElement() &&
+                                    reader.name() == QLatin1String("text")) {
+                                    reader.skipCurrentElement();
+                                } else {
+                                    writer.writeCurrentToken(reader);
+                                }
+                            }
+                            BOOST_REQUIRE_MESSAGE(
+                                !reader.hasError(),
+                                reader.errorString().toStdString());
+                            BOOST_REQUIRE(!writer.hasError());
+                            svg_data = without_labels;
+                        }
+                        QSvgRenderer renderer(svg_data);
+                        BOOST_REQUIRE(renderer.isValid());
+                        QImage image(options.width_height,
+                                     QImage::Format_ARGB32_Premultiplied);
+                        image.fill(Qt::transparent);
+                        QPainter painter(&image);
+                        renderer.render(&painter);
+                        return image;
+                    };
+                    const auto label = render(opts);
+                    const auto decorations = render(opts, true);
+                    const QColor color(80, 160, 240, 128);
+                    opts.rdatom_index_to_halo_color[0] = color;
+                    const auto highlighted = render(opts);
+                    // Hide the ink to inspect the halo directly beneath every
+                    // glyph, including the hydrogen count and charge text.
+                    const auto halo = render(opts, true);
+                    int label_pixels = 0;
+                    int uncovered_pixels = 0;
+                    int changed_ink_pixels = 0;
+                    for (int y = 0; y < label.height(); ++y) {
+                        for (int x = 0; x < label.width(); ++x) {
+                            const auto ink = label.pixelColor(x, y);
+                            // Valence-error backgrounds are painted above the
+                            // halo and are independent of the label's ink.
+                            if (ink.alpha() == 0 ||
+                                decorations.pixelColor(x, y).alpha() != 0) {
+                                continue;
+                            }
+                            ++label_pixels;
+                            const auto background = halo.pixelColor(x, y);
+                            // SVG serializes opacity as a decimal, so allow
+                            // one unit of rounding in each channel.
+                            if (std::abs(background.alpha() - color.alpha()) >
+                                    1 ||
+                                std::abs(background.red() - color.red()) > 1 ||
+                                std::abs(background.green() - color.green()) >
+                                    1 ||
+                                std::abs(background.blue() - color.blue()) >
+                                    1) {
+                                ++uncovered_pixels;
+                            }
+                            if (ink.alpha() == 255 &&
+                                highlighted.pixelColor(x, y) != ink) {
+                                ++changed_ink_pixels;
+                            }
+                        }
+                    }
+                    if (uncovered_pixels > 0) {
+                        const auto prefix = QString("tmp_halo_%1_%2_%3_")
+                                                .arg(smiles)
+                                                .arg(font_size)
+                                                .arg(svg);
+                        label.save(prefix + "label.png");
+                        highlighted.save(prefix + "highlighted.png");
+                        halo.save(prefix + "halo.png");
+                    }
+                    BOOST_CHECK_GT(label_pixels, 0);
+                    BOOST_CHECK_EQUAL(uncovered_pixels, 0);
+                    BOOST_CHECK_EQUAL(changed_ink_pixels, 0);
+                }
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(test_get_best_image_scale)
@@ -292,7 +553,7 @@ BOOST_AUTO_TEST_CASE(test_SVG_post_processing)
 
     // make sure that we specify fallback fonts
     BOOST_TEST(
-        svg.contains(R"(font-family="Arimo, Helvetica, Arial, sans-serif")"));
+        svg.contains(R"(font-family="Arimo,Helvetica,Arial,sans-serif")"));
 }
 
 /**
@@ -339,4 +600,97 @@ BOOST_AUTO_TEST_CASE(test_image_generation_with_large_molecules)
         "tmp_large_mol_" + current_test_case().p_name.get() + ".png";
     save_image_file(*large_mol, tmp_file, opts);
     BOOST_TEST(boost::filesystem::exists(tmp_file));
+}
+
+/**
+ * @return the SVG for the given molecule rendered with the given options
+ */
+static QString get_svg(const RDKit::ROMol& mol, const RenderOptions& opts)
+{
+    return QString::fromUtf8(get_image_bytes(mol, ImageFormat::SVG, opts));
+}
+
+/**
+ * @return whether the given SVG contains a text element with exactly the given
+ * text
+ */
+static bool svg_contains_text(const QString& svg, const QString& text)
+{
+    QXmlStreamReader reader(svg);
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.isStartElement() && reader.name() == QLatin1String("text") &&
+            reader.readElementText().trimmed() == text) {
+            return true;
+        }
+    }
+    return false;
+}
+
+BOOST_AUTO_TEST_CASE(test_atom_annotations_with_halos)
+{
+    // SKETCH-2918: annotations shouldn't replace the atom labels or remove any
+    // halos
+    auto mol = rdkit_extensions::to_rdkit(
+        "S=C(Nc1ccccc1)N1CCCN(c2ccc(C(F)(Br)I)cn2)CC1");
+    const QColor halo_color("#fed2b7");
+    RenderOptions opts;
+    opts.background_color = Qt::white;
+    const auto unannotated_svg = get_svg(*mol, opts);
+    BOOST_TEST(!unannotated_svg.contains(halo_color.name()));
+
+    opts.rdatom_index_to_annotation = {{0, "1.5 +/- 1.2"},
+                                       {2, "12.2 +/- 1.0"},
+                                       {13, "0.4 +/- 1.0"},
+                                       {23, "2.8 +/- 1.0"}};
+    const auto annotated_svg = get_svg(*mol, opts);
+    for (const auto& annotation : opts.rdatom_index_to_annotation) {
+        BOOST_TEST(svg_contains_text(annotated_svg,
+                                     QString::fromStdString(annotation)));
+        BOOST_TEST(!svg_contains_text(unannotated_svg,
+                                      QString::fromStdString(annotation)));
+    }
+    for (const auto* atom_label : {"S", "N", "H", "Br", "I", "F"}) {
+        BOOST_TEST(svg_contains_text(annotated_svg, atom_label));
+    }
+
+    for (auto index : opts.rdatom_index_to_annotation.keys()) {
+        opts.rdatom_index_to_halo_color[index] = halo_color;
+    }
+    const auto annotated_and_haloed_svg = get_svg(*mol, opts);
+    BOOST_TEST(annotated_and_haloed_svg.contains(halo_color.name()));
+    for (const auto& annotation : opts.rdatom_index_to_annotation) {
+        BOOST_TEST(svg_contains_text(annotated_and_haloed_svg,
+                                     QString::fromStdString(annotation)));
+    }
+    for (const auto* atom_label : {"S", "N", "H"}) {
+        BOOST_TEST(svg_contains_text(annotated_and_haloed_svg, atom_label));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(test_atom_labels_with_halos)
+{
+    // Make sure that specifying the same atom in rdatom_index_to_label and
+    // rdatom_index_to_halo_color gives a labeled atom with a halo
+    auto mol = rdkit_extensions::to_rdkit("CCN");
+    const QColor halo_color("#fed2b7");
+    RenderOptions opts;
+    opts.rdatom_index_to_label = {{2, "AtomTwo"}};
+    opts.rdatom_index_to_halo_color = {{2, halo_color}};
+    const auto svg = get_svg(*mol, opts);
+    BOOST_TEST(svg_contains_text(svg, "AtomTwo"));
+    BOOST_TEST(!svg_contains_text(svg, "N"));
+    BOOST_TEST(svg.contains(halo_color.name()));
+}
+
+BOOST_AUTO_TEST_CASE(test_atom_annotations_are_included_in_image)
+{
+    // a long annotation makes the molecule's drawing larger, so it must be
+    // scaled down further to fit in the same image
+    auto mol = rdkit_extensions::to_rdkit("CCN");
+    RenderOptions opts;
+    const auto unannotated_scale = get_best_image_scale({mol.get()}, opts);
+    opts.rdatom_index_to_annotation = {{2, "a long annotation for this atom"}};
+    const auto annotated_scale = get_best_image_scale({mol.get()}, opts);
+    BOOST_TEST(annotated_scale < unannotated_scale);
 }

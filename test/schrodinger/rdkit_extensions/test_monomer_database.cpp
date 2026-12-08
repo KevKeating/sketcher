@@ -1,8 +1,11 @@
 #define BOOST_TEST_MODULE test_monomer_database
 
+#include <algorithm>
 #include <memory>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include <boost/test/data/test_case.hpp>
 #include <boost/test/unit_test.hpp>
@@ -351,6 +354,38 @@ BOOST_AUTO_TEST_CASE(TestGetMonomerDbFromJson)
                       std::runtime_error);
 }
 
+BOOST_DATA_TEST_CASE(TestLoadMonomersWithOptionalSmilesCanonicalization,
+                     boost::unit_test::data::make({false, true}),
+                     run_smiles_canonicalization)
+{
+    // Deliberately use noncanonical SMILES to verify that disabling
+    // canonicalization preserves the supplied SMILES and CORE_SMILES.
+    constexpr std::string_view json = R"JSON([{
+        "symbol": "TestEthanol",
+        "polymer_type": "CHEM",
+        "natural_analog": "X",
+        "smiles": "OCC",
+        "core_smiles": "OCC",
+        "name": "Test Ethanol",
+        "monomer_type": "Undefined",
+        "author": "test"
+    }])JSON";
+
+    auto& db = MonomerDatabase::instance();
+    const auto [succeeded, failed] =
+        db.loadMonomersFromJson(json, run_smiles_canonicalization);
+    BOOST_REQUIRE_EQUAL(succeeded.size(), 1);
+    BOOST_CHECK(failed.empty());
+
+    const auto info = db.getMonomerInfo("TestEthanol", ChainType::CHEM);
+    BOOST_REQUIRE(info.smiles.has_value());
+    BOOST_REQUIRE(info.core_smiles.has_value());
+    const auto expected_smiles = run_smiles_canonicalization ? "CCO" : "OCC";
+    BOOST_CHECK_EQUAL(*info.smiles, expected_smiles);
+    BOOST_CHECK_EQUAL(*info.core_smiles, "OCC");
+    db.resetMonomerDefinitions();
+}
+
 BOOST_AUTO_TEST_CASE(TestUpdateCustomDB)
 {
     constexpr std::string_view dummy_json =
@@ -396,6 +431,29 @@ BOOST_AUTO_TEST_CASE(TestNameEscaping)
     )JSON";
     auto& monomer_db = MonomerDatabase::instance();
     monomer_db.loadMonomersFromJson(json_for_12ddR);
+}
+
+BOOST_AUTO_TEST_CASE(TestSymbolLookupWithApostrophe)
+{
+    constexpr std::string_view json = R"JSON([{
+        "symbol": "Qa'9",
+        "polymer_type": "PEPTIDE",
+        "natural_analog": "W",
+        "smiles": "NC(C(=O)[OH:2])C1CC1",
+        "name": "QAtest9",
+        "monomer_type": "Backbone",
+        "author": "test"
+    }])JSON";
+
+    auto& monomer_db = MonomerDatabase::instance();
+    const auto [succeeded, failed] = monomer_db.loadMonomersFromJson(json);
+    BOOST_REQUIRE_EQUAL(succeeded.size(), 1);
+    BOOST_REQUIRE(failed.empty());
+
+    const auto smiles = monomer_db.getMonomerSmiles("Qa'9", ChainType::PEPTIDE);
+    BOOST_REQUIRE(smiles.has_value());
+    BOOST_CHECK_EQUAL(*smiles, "NC(C(=O)[OH:2])C1CC1");
+    monomer_db.resetMonomerDefinitions();
 }
 
 BOOST_AUTO_TEST_CASE(TestSmilesEscaping)
@@ -581,4 +639,230 @@ BOOST_AUTO_TEST_CASE(TestDNInsertionLogs)
         failed[2].find(
             "Monomer definition 4: Could not canonicalize monomer SMILES."),
         0);
+}
+
+BOOST_AUTO_TEST_CASE(TestMultiAtomLGCanonicalization)
+{
+    struct ResetMonomerDatabase {
+        ~ResetMonomerDatabase()
+        {
+            MonomerDatabase::instance().resetMonomerDefinitions();
+        }
+    } reset_db;
+
+    constexpr std::string_view custom_json = R"JSON([
+        {
+            "symbol": "TriC",
+            "polymer_type": "PEPTIDE",
+            "natural_analog": "X",
+            "smiles": "CC[CH2:4]CC(=O)[OH:1]",
+            "core_smiles": "*CC(*)=O |$_R4;;;_R1;$|",
+            "rgroups": "{\"R1\":\"*O |$_R1;$|\",\"R4\":\"*CCC |$_R4;;;$|\"}",
+            "name": "Propane",
+            "monomer_type": "Backbone",
+            "author": "Example",
+            "pdbcode": "PRP"
+        },
+        {
+            "symbol": "NoCore",
+            "polymer_type": "PEPTIDE",
+            "natural_analog": "X",
+            "smiles": "CC[OH:1]",
+            "name": "Ethanol",
+            "monomer_type": "Backbone",
+            "author": "Example",
+            "pdbcode": "ETH"
+        }
+    ])JSON";
+
+    auto& monomer_db = MonomerDatabase::instance();
+    monomer_db.loadMonomersFromJson(custom_json);
+
+    const auto monomer_info =
+        monomer_db.getMonomerInfo("TriC", ChainType::PEPTIDE);
+    BOOST_REQUIRE(monomer_info.smiles.has_value());
+    BOOST_CHECK_EQUAL(*monomer_info.smiles, "CC[CH2:4]CC(=O)[OH:1]");
+    BOOST_REQUIRE(monomer_info.core_smiles.has_value());
+    BOOST_CHECK_EQUAL(*monomer_info.core_smiles, "*CC(*)=O |$_R4;;;_R1;$|");
+
+    const auto no_core_info =
+        monomer_db.getMonomerInfo("NoCore", ChainType::PEPTIDE);
+    BOOST_REQUIRE(no_core_info.smiles.has_value());
+    BOOST_CHECK_EQUAL(*no_core_info.smiles, "CC[OH:1]");
+    BOOST_REQUIRE(no_core_info.core_smiles.has_value());
+    BOOST_CHECK_EQUAL(*no_core_info.core_smiles, "CC");
+}
+
+BOOST_AUTO_TEST_CASE(TestGetCustomAndCoreMonomers)
+{
+    struct ResetMonomerDatabase {
+        ~ResetMonomerDatabase()
+        {
+            MonomerDatabase::instance().resetMonomerDefinitions();
+        }
+    } reset_db;
+
+    // The core DB has 60 PEPTIDE backbone monomers, 2 PEPTIDE terminal
+    // monomers and 8 RNA monomers
+    constexpr std::size_t num_core_monomers = 70;
+    constexpr std::size_t num_core_peptides = 62;
+
+    auto& monomer_db = MonomerDatabase::instance();
+    monomer_db.resetMonomerDefinitions();
+    BOOST_TEST(monomer_db.getCustomMonomers().empty());
+    BOOST_TEST(monomer_db.getCoreMonomers().size() == num_core_monomers);
+
+    // one custom monomer of each polymer type, including one that overrides
+    // a core monomer
+    constexpr std::string_view custom_json = R"JSON([
+        {
+            "symbol": "C",
+            "polymer_type": "PEPTIDE",
+            "natural_analog": "C",
+            "smiles": "N[C@@H](CS)C(=O)O",
+            "name": "Custom cysteine",
+            "monomer_type": "Backbone",
+            "author": "test"
+        },
+        {
+            "symbol": "TestBase",
+            "polymer_type": "RNA",
+            "natural_analog": "A",
+            "smiles": "Nc1ncnc2[nH]cnc12",
+            "name": "Test base",
+            "monomer_type": "Branch",
+            "author": "test"
+        },
+        {
+            "symbol": "TestEthanol",
+            "polymer_type": "CHEM",
+            "natural_analog": "X",
+            "smiles": "CCO",
+            "name": "Test ethanol",
+            "monomer_type": "Undefined",
+            "author": "test"
+        }
+    ])JSON";
+    const auto [succeeded, failed] =
+        monomer_db.loadMonomersFromJson(custom_json);
+    BOOST_REQUIRE_EQUAL(succeeded.size(), 3);
+    BOOST_REQUIRE(failed.empty());
+
+    auto custom_monomers = monomer_db.getCustomMonomers();
+    BOOST_REQUIRE_EQUAL(custom_monomers.size(), 3);
+    std::vector<std::pair<std::string, std::string>> custom_ids;
+    for (const auto& info : custom_monomers) {
+        custom_ids.emplace_back(info.symbol.value_or(""),
+                                info.polymer_type.value_or(""));
+    }
+    std::ranges::sort(custom_ids);
+    std::vector<std::pair<std::string, std::string>> expected_ids{
+        {"C", "PEPTIDE"}, {"TestBase", "RNA"}, {"TestEthanol", "CHEM"}};
+    BOOST_TEST((custom_ids == expected_ids));
+    auto custom_cys = std::ranges::find(
+        custom_monomers, std::optional<std::string>("C"), &MonomerInfo::symbol);
+    BOOST_REQUIRE(custom_cys != custom_monomers.end());
+    BOOST_TEST(custom_cys->name.value_or("") == "Custom cysteine");
+
+    // the core monomers are unaffected by the custom DB, including the
+    // overridden core cysteine
+    auto core_monomers = monomer_db.getCoreMonomers();
+    BOOST_TEST(core_monomers.size() == num_core_monomers);
+    auto core_cys = std::ranges::find_if(core_monomers, [](const auto& info) {
+        return info.symbol == "C" && info.polymer_type == "PEPTIDE";
+    });
+    BOOST_REQUIRE(core_cys != core_monomers.end());
+    BOOST_TEST(core_cys->name.value_or("") != "Custom cysteine");
+
+    // the refactored per-polymer-type query still reads both DBs
+    BOOST_TEST(monomer_db.getMonomersByPolymerType(ChainType::PEPTIDE).size() ==
+               num_core_peptides + 1);
+    BOOST_TEST(monomer_db.getMonomersByPolymerType(ChainType::CHEM).size() ==
+               1);
+
+    monomer_db.resetMonomerDefinitions();
+    BOOST_TEST(monomer_db.getCustomMonomers().empty());
+    BOOST_TEST(monomer_db.getCoreMonomers().size() == num_core_monomers);
+}
+
+/**
+ * @return the symbols of the given monomers, sorted
+ */
+static std::vector<std::string>
+get_sorted_symbols(const std::vector<MonomerInfo>& monomers)
+{
+    std::vector<std::string> symbols;
+    for (const auto& info : monomers) {
+        symbols.push_back(info.symbol.value_or(""));
+    }
+    std::ranges::sort(symbols);
+    return symbols;
+}
+
+/**
+ * getCoreMonomersByNaturalAnalog() only reads the core DB, so custom monomers,
+ * including overrides of core monomers with a different natural analog, never
+ * change its result
+ */
+BOOST_AUTO_TEST_CASE(TestGetCoreMonomersByNaturalAnalog)
+{
+    struct ResetMonomerDatabase {
+        ~ResetMonomerDatabase()
+        {
+            MonomerDatabase::instance().resetMonomerDefinitions();
+        }
+    } reset_db;
+
+    auto& monomer_db = MonomerDatabase::instance();
+    monomer_db.resetMonomerDefinitions();
+    const auto core_peptides =
+        monomer_db.getCoreMonomersByNaturalAnalog(ChainType::PEPTIDE);
+    const auto core_rna =
+        monomer_db.getCoreMonomersByNaturalAnalog(ChainType::RNA);
+    auto check_core_analogs = [&]() {
+        const auto peptides =
+            monomer_db.getCoreMonomersByNaturalAnalog(ChainType::PEPTIDE);
+        BOOST_TEST(peptides.size() == core_peptides.size());
+        BOOST_TEST(get_sorted_symbols(peptides.at("A")) ==
+                       (std::vector<std::string>{"dA", "meA"}),
+                   boost::test_tools::per_element());
+        BOOST_TEST(get_sorted_symbols(peptides.at("G")) ==
+                       (std::vector<std::string>{"meG"}),
+                   boost::test_tools::per_element());
+        BOOST_TEST(get_sorted_symbols(peptides.at("X")) ==
+                       (std::vector<std::string>{"ac", "am"}),
+                   boost::test_tools::per_element());
+        BOOST_TEST(peptides.at("G").front().name.value_or("") ==
+                   "Sarcosine (N-Methyl-Glycine)");
+        const auto rna =
+            monomer_db.getCoreMonomersByNaturalAnalog(ChainType::RNA);
+        BOOST_TEST(rna.size() == core_rna.size());
+        // only dR has a natural analog other than itself
+        BOOST_TEST(rna.size() == 1);
+        BOOST_TEST(get_sorted_symbols(rna.at("R")) ==
+                       (std::vector<std::string>{"dR"}),
+                   boost::test_tools::per_element());
+    };
+    check_core_analogs();
+
+    // a new analog of A and an override of meG that moves it to analog A
+    constexpr std::string_view custom_json = R"JSON([
+        {"symbol": "testA", "polymer_type": "PEPTIDE", "natural_analog": "A",
+         "smiles": "CC", "name": "Test alanine analog",
+         "monomer_type": "Backbone", "author": "test"},
+        {"symbol": "meG", "polymer_type": "PEPTIDE", "natural_analog": "A",
+         "smiles": "CN", "name": "Custom sarcosine",
+         "monomer_type": "Backbone", "author": "test"}
+    ])JSON";
+    const auto [succeeded, failed] =
+        monomer_db.loadMonomersFromJson(custom_json);
+    BOOST_REQUIRE_EQUAL(succeeded.size(), 2);
+    BOOST_REQUIRE(failed.empty());
+    check_core_analogs();
+    // the combined query does see the custom monomers
+    BOOST_TEST(get_sorted_symbols(
+                   monomer_db.getMonomersByNaturalAnalog(ChainType::PEPTIDE)
+                       .at("A")) ==
+                   (std::vector<std::string>{"dA", "meA", "meG", "testA"}),
+               boost::test_tools::per_element());
 }

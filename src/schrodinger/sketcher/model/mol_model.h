@@ -52,6 +52,7 @@ namespace sketcher
 {
 
 class BondOrSecondaryConnection;
+struct ComplementNucleotide;
 
 enum class MonomerType;
 enum class SubgroupType;
@@ -467,6 +468,16 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
                                 const std::string& ap_name_two);
 
     /**
+     * Undoably add antiparallel Watson-Crick complement chain(s) for the
+     * given NA bases, linked back via "pair" connections. Each run of
+     * neighboring bases within a polymer gets its own chain. Bases without a
+     * complement are skipped, and nothing (including no undo entry) is added
+     * if none of the bases have one.
+     */
+    void addComplementaryStrand(
+        const std::unordered_set<const RDKit::Atom*>& selected_bases);
+
+    /**
      * Undoably add a chain of atoms, where each atom is bound to the previous
      * and next atoms in the chain.
      *
@@ -720,8 +731,6 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
      * empty.
      * @param new_mol_added If true (default), indicates that a new molecule was
      * added to the model.
-     * @param enforce_size_limit If true (default), enforce the maximum atom
-     * count limit for molecules.
      * @param enforce_monomer_validity If true (default), confirm that all
      * monomer names exist in the monomer database and that all inline SMILES
      * can be successfully parsed before importing.
@@ -731,7 +740,6 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
                 const QString& description = "Import molecule",
                 const bool reposition_mol = true,
                 const bool new_mol_added = true,
-                const bool enforce_size_limit = true,
                 const bool enforce_monomer_validity = true);
 
     /**
@@ -740,12 +748,9 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
      * between the molecules.  Note that reaction agents will *not* be added.
      *
      * @param reaction The reaction to add
-     * @param enforce_size_limit If true (default), enforces the maximum atom
-     * count limit for reactions
      * @throw std::runtime_error if the model already contains a reaction arrow
      */
-    void addReaction(RDKit::ChemicalReaction reaction,
-                     const bool enforce_size_limit = true);
+    void addReaction(RDKit::ChemicalReaction reaction);
 
     /**
      * Undoably add a fragment and (optionally) bond it to the existing
@@ -1413,6 +1418,16 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
                                            const size_t bond_end_idx,
                                            const std::string& linkage,
                                            const bool is_custom_bond);
+
+    /**
+     * Build and add one antiparallel complement chain, linking each new base
+     * back to its original via a "pair" connection. Must be called within an
+     * open undo macro.
+     * @param complement_nucleotides the nucleotides of the chain, as returned
+     * by get_complement_chains
+     */
+    void addComplementChain(
+        const std::vector<ComplementNucleotide>& complement_nucleotides);
 
     /**
      * Add a non-molecular object (a plus sign or a reaction arrow).  This

@@ -17,10 +17,6 @@ class SKETCHER_API ToolButtonWithPopup : public QToolButton
     /**
      * Assign the popup widget for this button.
      *
-     * QMenu popups are opened asynchronously on long press without activating
-     * the button. Other popups also open when an already checked button is
-     * clicked and activate the button when opened by long press.
-     *
      * This widget can only be set a single time.
      *
      * @throws std::runtime_error If this method is called when the popup widget
@@ -28,11 +24,6 @@ class SKETCHER_API ToolButtonWithPopup : public QToolButton
      * @param popup_wdg The new popup widget to use for this button
      */
     virtual void setPopupWidget(QWidget* popup_wdg);
-
-    /**
-     * Delete the assigned popup so a new one can be installed.
-     */
-    void clearPopupWidget();
 
     /**
      * @return the popup widget assigned to this button
@@ -63,11 +54,20 @@ class SKETCHER_API ToolButtonWithPopup : public QToolButton
     void showPopupIndicatorOnHover(bool show);
 
     /**
-     * Center the icon and text together when text is beside the icon.
-     * The background and popup indicator still use the full button rectangle.
-     * Off by default.
+     * Set whether the popup is available. While it isn't, this button behaves
+     * like a button without a popup: pressing and holding or clicking it while
+     * it's checked shows nothing, and no popup indicator is drawn, even on
+     * hover. Disabling the popup also hides it if it's open. The popup widget
+     * itself is kept, so the popup can be enabled again later.
+     *
+     * The popup is enabled by default.
      */
-    void setCenterContents(bool center);
+    virtual void setPopupEnabled(bool enabled);
+
+    /**
+     * @return whether the popup is enabled. See setPopupEnabled().
+     */
+    bool isPopupEnabled() const;
 
     /**
      * Apply additional style sheet parameters to the default style used for
@@ -92,14 +92,15 @@ class SKETCHER_API ToolButtonWithPopup : public QToolButton
     bool m_was_checked_on_press = false;
 
     /**
-     * Show the popup widget.
-     *
-     * By default, place the top left corner of the widget at the bottom left
-     * corner of this button. If the widget would be rendered partially off-
-     * screen, move it up and left as necessary. If it needs to be moved up,
-     * show the popup fully above this button.
+     * Show the popup widget next to this button. See
+     * show_popup_next_to_widget() for the placement rules.
      */
     void showPopup();
+
+    /**
+     * Start the press-and-hold timer that shows the popup, if the popup is
+     * enabled
+     */
     void startPopupTimer();
 
     /**
@@ -143,7 +144,7 @@ class SKETCHER_API ToolButtonWithPopup : public QToolButton
     float m_popup_delay = 250;
     bool m_show_popup_indicator = true;
     bool m_show_popup_indicator_on_hover = false;
-    bool m_center_contents = false;
+    bool m_popup_enabled = true;
 };
 
 } // namespace sketcher

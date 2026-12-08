@@ -114,7 +114,6 @@ static MonomerType nucleic_acid_tool_to_monomer_type(NucleicAcidTool tool)
         case NucleicAcidTool::C:
         case NucleicAcidTool::T:
         case NucleicAcidTool::N:
-        case NucleicAcidTool::UNCLASSIFIED:
             return MonomerType::NA_BASE;
         case NucleicAcidTool::R:
         case NucleicAcidTool::dR:
@@ -456,6 +455,7 @@ void SketcherWidget::setColorScheme(const ColorScheme color_scheme)
 void SketcherWidget::setLoadMonomerDatabaseVisible(const bool visible)
 {
     m_ui->top_bar_wdg->setLoadMonomerDatabaseVisible(visible);
+    m_ui->side_bar_wdg->setLoadMonomerDatabaseVisible(visible);
 }
 
 static std::unordered_set<const RDKit::Atom*>
@@ -1132,6 +1132,11 @@ void SketcherWidget::connectContextMenu(const MonomerContextMenu& menu)
 
     connect(&menu, &MonomerContextMenu::mutateMonomerRequested, this,
             &SketcherWidget::mutateMonomersFromContextMenu);
+
+    connect(&menu, &MonomerContextMenu::addComplementaryStrandRequested, this,
+            [this](const auto& bases) {
+                m_mol_model->addComplementaryStrand(bases);
+            });
 }
 
 void SketcherWidget::mutateMonomersFromContextMenu(
@@ -1919,7 +1924,8 @@ void SketcherWidget::applyModelValuePingToTargets(
             m_mol_model->mutateMonomers(atoms, symbol, MonomerType::PEPTIDE);
             break;
         }
-        case ModelKey::MONOMER_DB_MONOMER: {
+        case ModelKey::AMINO_ACID_DB_MONOMER:
+        case ModelKey::NUCLEIC_ACID_DB_MONOMER: {
             auto monomer = value.value<rdkit_extensions::MonomerID>();
             if (!monomer.symbol.empty()) {
                 m_mol_model->mutateMonomers(
@@ -1949,8 +1955,7 @@ void SketcherWidget::applyModelValuePingToTargets(
         }
         case ModelKey::NUCLEIC_ACID_SYMBOL: {
             auto mutation = value.value<NucleicAcidMutation>();
-            if (!NUCLEIC_ACID_TOOL_TO_RES_NAME.contains(mutation.tool) &&
-                mutation.tool != NucleicAcidTool::UNCLASSIFIED) {
+            if (!NUCLEIC_ACID_TOOL_TO_RES_NAME.contains(mutation.tool)) {
                 break; // full nucleotide tools not supported for mutation
             }
             auto target_type = nucleic_acid_tool_to_monomer_type(mutation.tool);
@@ -1986,34 +1991,32 @@ void SketcherWidget::onMolModelChanged(const bool molecule_changed)
     // copy of the molecule no matter what
     m_copy_of_mol_model_mol = nullptr;
 
-    if (molecule_changed) {
-        // update MOLECULE_TYPE (i.e. is the Sketcher workspace empty,
-        // atomistic, or monomeric) and TOOL_SET (i.e. does the side bar
-        // currently display atomistic or monomeric tools). Note that we don't
-        // allow the workspace to contain both atomistic and monomeric models at
-        // the same time; it must be one or the other (or empty).
-        std::unordered_map<ModelKey, QVariant> kv_pairs;
-        auto interface = m_sketcher_model->getInterfaceType();
-        if (!m_mol_model->hasMolecularObjects()) {
-            kv_pairs.emplace(ModelKey::MOLECULE_TYPE,
-                             QVariant::fromValue(MoleculeType::EMPTY));
-        } else if (m_mol_model->isMonomeric()) {
-            kv_pairs.emplace(ModelKey::MOLECULE_TYPE,
-                             QVariant::fromValue(MoleculeType::MONOMERIC));
-            if (interface & InterfaceType::MONOMERIC) {
-                kv_pairs.emplace(ModelKey::TOOL_SET,
-                                 QVariant::fromValue(ToolSet::MONOMERIC));
-            }
-        } else {
-            kv_pairs.emplace(ModelKey::MOLECULE_TYPE,
-                             QVariant::fromValue(MoleculeType::ATOMISTIC));
-            if (interface & InterfaceType::ATOMISTIC) {
-                kv_pairs.emplace(ModelKey::TOOL_SET,
-                                 QVariant::fromValue(ToolSet::ATOMISTIC));
-            }
+    // update MOLECULE_TYPE (i.e. is the Sketcher workspace empty,
+    // atomistic, or monomeric) and TOOL_SET (i.e. does the side bar
+    // currently display atomistic or monomeric tools). Note that we don't
+    // allow the workspace to contain both atomistic and monomeric models at
+    // the same time; it must be one or the other (or empty).
+    std::unordered_map<ModelKey, QVariant> kv_pairs;
+    auto interface = m_sketcher_model->getInterfaceType();
+    if (m_mol_model->isEmpty()) {
+        kv_pairs.emplace(ModelKey::MOLECULE_TYPE,
+                         QVariant::fromValue(MoleculeType::EMPTY));
+    } else if (m_mol_model->isMonomeric()) {
+        kv_pairs.emplace(ModelKey::MOLECULE_TYPE,
+                         QVariant::fromValue(MoleculeType::MONOMERIC));
+        if (interface & InterfaceType::MONOMERIC) {
+            kv_pairs.emplace(ModelKey::TOOL_SET,
+                             QVariant::fromValue(ToolSet::MONOMERIC));
         }
-        m_sketcher_model->setValues(kv_pairs);
+    } else {
+        kv_pairs.emplace(ModelKey::MOLECULE_TYPE,
+                         QVariant::fromValue(MoleculeType::ATOMISTIC));
+        if (interface & InterfaceType::ATOMISTIC) {
+            kv_pairs.emplace(ModelKey::TOOL_SET,
+                             QVariant::fromValue(ToolSet::ATOMISTIC));
+        }
     }
+    m_sketcher_model->setValues(kv_pairs);
 
     if (molecule_changed) {
         emit moleculeChanged();
