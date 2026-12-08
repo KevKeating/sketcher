@@ -815,32 +815,6 @@ BOOST_AUTO_TEST_CASE(custom_monomer_menu_indicator)
     }
 }
 
-BOOST_AUTO_TEST_CASE(custom_monomer_matching_database_entry_activates_db_tool)
-{
-    auto scene = TestScene::getScene();
-    MonomerToolWidget widget;
-    widget.setModel(scene->m_sketcher_model);
-    BOOST_REQUIRE(!scene->m_sketcher_model->hasActiveSelection());
-    auto* button = widget.findChild<CustomMonomerButton*>("custom_monomer_btn");
-    BOOST_REQUIRE(button != nullptr);
-    auto* menu = button->findChild<QMenu*>();
-    BOOST_REQUIRE(menu != nullptr);
-    menu->actions()[0]->trigger();
-    auto* dialog = button->findChild<CustomMonomerDialog*>();
-    BOOST_REQUIRE(dialog != nullptr);
-
-    dialog->customMonomerAccepted("C[C@H](N[H:1])C(=O)[OH:2]",
-                                  rdkit_extensions::ChainType::PEPTIDE);
-
-    const auto model = scene->m_sketcher_model;
-    BOOST_CHECK(model->getDrawTool() == DrawTool::MONOMER_DB_MONOMER);
-    BOOST_CHECK(model->getMonomerToolType() == MonomerToolType::AMINO_ACID);
-    const auto monomer = model->getMonomerDbMonomer();
-    BOOST_CHECK_EQUAL(monomer.symbol, "A");
-    BOOST_CHECK(monomer.chain_type == rdkit_extensions::ChainType::PEPTIDE);
-    dialog->reject();
-}
-
 /**
  * Verify that unknown monomer buttons use the unknown monomer styling. If these
  * buttons are converted to ModularToolButtons, then the ModularToolButton
@@ -1286,6 +1260,105 @@ BOOST_AUTO_TEST_CASE(activate_popup_monomer)
     }
     BOOST_TEST(pinged.empty());
     BOOST_CHECK(model.getNucleicAcidTool() == NucleicAcidTool::P);
+}
+
+/**
+ * Open the custom monomer dialog from the widget's custom monomer button and
+ * accept the given structure in it
+ */
+static void accept_custom_monomer(MonomerToolWidget& widget,
+                                  const std::string& smiles,
+                                  ChainType chain_type)
+{
+    auto* button = widget.findChild<CustomMonomerButton*>("custom_monomer_btn");
+    BOOST_REQUIRE(button != nullptr);
+    auto* menu = button->findChild<QMenu*>();
+    BOOST_REQUIRE(menu != nullptr);
+    menu->actions()[0]->trigger();
+    auto* dialog = button->findChild<CustomMonomerDialog*>();
+    BOOST_REQUIRE(dialog != nullptr);
+    emit dialog->customMonomerAccepted(smiles, chain_type);
+    delete dialog;
+}
+
+/**
+ * Without a canvas selection, sketching a structure that matches a database
+ * monomer in the custom monomer dialog activates the same tool as choosing that
+ * monomer from the Monomer Database popup: a monomer from a standard monomer
+ * button's long-press popup (e.g. A or dA) is activated through that button,
+ * and any other monomer is activated as a database monomer.
+ */
+BOOST_AUTO_TEST_CASE(custom_monomer_matching_database_entry_activates_tool)
+{
+    using rdkit_extensions::MonomerID;
+    ResetMonomerDatabase reset_database;
+    load_mixed_db_monomers();
+    SketcherModel model;
+    MonomerToolWidget widget;
+    widget.setModel(&model);
+    widget.show();
+    auto* last_used_button = get_last_used_button(widget);
+    const MonomerID none{"", ChainType::PEPTIDE};
+
+    struct Expected {
+        std::string smiles;
+        ChainType chain_type;
+        std::string button_name;
+        std::string symbol;
+    };
+    const auto dr_smiles =
+        rdkit_extensions::MonomerDatabase::instance().getMonomerSmiles(
+            "dR", ChainType::RNA);
+    BOOST_REQUIRE(dr_smiles.has_value());
+    for (const auto& expected : {
+             // alanine is the A button's standard monomer
+             Expected{"C[C@H](N[H:1])C(=O)[OH:2]", ChainType::PEPTIDE,
+                      "ala_btn", "A"},
+             // D-alanine is an analog in the A button's popup
+             Expected{"C[C@@H](N[H:1])C(=O)[OH:2]", ChainType::PEPTIDE,
+                      "ala_btn", "dA"},
+             // dR is an analog in the R button's popup, but it's the dR
+             // button's standard monomer
+             Expected{*dr_smiles, ChainType::RNA, "na_dr_btn", "dR"},
+         }) {
+        BOOST_TEST_CONTEXT(expected.symbol)
+        {
+            accept_custom_monomer(widget, expected.smiles, expected.chain_type);
+            BOOST_CHECK(model.getDrawTool() == DrawTool::MONOMER);
+            const bool amino_acid_page =
+                expected.chain_type == ChainType::PEPTIDE;
+            QString symbol;
+            if (amino_acid_page) {
+                BOOST_CHECK(model.getMonomerToolType() ==
+                            MonomerToolType::AMINO_ACID);
+                symbol = model.getValueString(ModelKey::AMINO_ACID_SYMBOL);
+            } else {
+                BOOST_CHECK(model.getMonomerToolType() ==
+                            MonomerToolType::NUCLEIC_ACID);
+                symbol = model.getValue(ModelKey::NUCLEIC_ACID_SYMBOL)
+                             .value<NucleicAcidMutation>()
+                             .symbol;
+            }
+            BOOST_TEST(symbol.toStdString() == expected.symbol);
+            check_visible_page(widget, amino_acid_page);
+            auto* button = get_monomer_button(widget, expected.button_name);
+            BOOST_TEST(button->isChecked());
+            BOOST_TEST(button->text().toStdString() == expected.symbol);
+            BOOST_TEST(!last_used_button->isChecked());
+        }
+    }
+    // none of the monomers became a last-used database monomer
+    BOOST_CHECK(model.getMonomerDbMonomer(MonomerToolType::AMINO_ACID) == none);
+    BOOST_CHECK(model.getMonomerDbMonomer(MonomerToolType::NUCLEIC_ACID) ==
+                none);
+
+    // a monomer that isn't in a popup is activated as a database monomer
+    const MonomerID pep{"pepX", ChainType::PEPTIDE};
+    accept_custom_monomer(widget, "CC", ChainType::PEPTIDE);
+    BOOST_CHECK(model.getDrawTool() == DrawTool::MONOMER_DB_MONOMER);
+    BOOST_CHECK(model.getMonomerToolType() == MonomerToolType::AMINO_ACID);
+    BOOST_CHECK(model.getMonomerDbMonomer() == pep);
+    BOOST_TEST(last_used_button->isChecked());
 }
 
 /**

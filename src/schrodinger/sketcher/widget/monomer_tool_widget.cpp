@@ -549,9 +549,10 @@ void MonomerToolWidget::onCustomMonomerDialogAccepted(
             smiles, monomer_type);
     if (database_monomer) {
         // The structure is already in the database, so use the database
-        // monomer instead of a SMILES monomer. This either activates it or, if
-        // there's a selection, mutates the selected monomers.
-        activateMonomerDbMonomer(*database_monomer);
+        // monomer instead of a SMILES monomer. This either activates it (e.g.
+        // through the A button if the user drew alanine) or, if there's a
+        // selection, mutates the selected monomers.
+        activateMonomerTool(*database_monomer);
         return;
     }
 
@@ -661,7 +662,7 @@ MonomerDatabasePopup* MonomerToolWidget::getMonomerDatabasePopup()
             m_load_monomer_database_visible);
         configure_button_popup(ui->monomer_db_btn, m_monomer_db_popup);
         connect(m_monomer_db_popup, &MonomerDatabasePopup::monomerChosen, this,
-                &MonomerToolWidget::onMonomerDatabaseMonomerChosen);
+                &MonomerToolWidget::activateMonomerTool);
     }
     return m_monomer_db_popup;
 }
@@ -766,7 +767,7 @@ bool MonomerToolWidget::activatePopupMonomer(
     return false;
 }
 
-void MonomerToolWidget::onMonomerDatabaseMonomerChosen(
+void MonomerToolWidget::activateMonomerTool(
     const rdkit_extensions::MonomerID& monomer)
 {
     if (!activatePopupMonomer(monomer)) {
