@@ -544,31 +544,33 @@ void MonomerToolWidget::onAminoAcidClicked(QAbstractButton* button)
 void MonomerToolWidget::onCustomMonomerDialogAccepted(
     const std::string& smiles, const rdkit_extensions::ChainType monomer_type)
 {
-    auto model = getModel();
     const auto database_monomer =
         rdkit_extensions::MonomerDatabase::instance().findMonomerBySmiles(
             smiles, monomer_type);
-    const auto monomer_key = database_monomer
-                                 ? ModelKey::MONOMER_DB_MONOMER
-                                 : ModelKey::CUSTOM_MONOMER;
-    const auto monomer_value = database_monomer
-                                   ? QVariant::fromValue(*database_monomer)
-                                   : QVariant::fromValue(std::make_pair(
-                                         QString::fromStdString(smiles),
-                                         monomer_type));
-    const auto draw_tool = database_monomer
-                               ? DrawTool::MONOMER_DB_MONOMER
-                               : DrawTool::CUSTOM_MONOMER;
-    if (model->hasActiveSelection()) {
-        // setValue also pings the model to mutate the selected monomer.
-        model->setValue(monomer_key, monomer_value);
+    if (database_monomer) {
+        // The structure is already in the database, so use the database
+        // monomer instead of a SMILES monomer. This either activates it or, if
+        // there's a selection, mutates the selected monomers.
+        activateMonomerDbMonomer(*database_monomer);
         return;
     }
 
+    auto model = getModel();
+    const auto custom_monomer_value = QVariant::fromValue(
+        std::make_pair(QString::fromStdString(smiles), monomer_type));
+    if (model->hasActiveSelection()) {
+        // setValue also pings the model to mutate the selection, while
+        // remembering the custom monomer for the next time the dialog opens.
+        model->setValue(ModelKey::CUSTOM_MONOMER, custom_monomer_value);
+        return;
+    }
+
+    // there's no selection, so we switch to the custom monomer tool with the
+    // new monomer
     std::unordered_map<ModelKey, QVariant> values = {
         {ModelKey::TOOL_SET, QVariant::fromValue(ToolSet::MONOMERIC)},
-        {ModelKey::DRAW_TOOL, QVariant::fromValue(draw_tool)},
-        {monomer_key, monomer_value}};
+        {ModelKey::DRAW_TOOL, QVariant::fromValue(DrawTool::CUSTOM_MONOMER)},
+        {ModelKey::CUSTOM_MONOMER, custom_monomer_value}};
     if (monomer_type != rdkit_extensions::ChainType::CHEM) {
         // Switch to the matching polymer-type tab.
         const auto monomer_tool_type =
