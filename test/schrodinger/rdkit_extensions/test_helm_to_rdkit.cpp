@@ -24,7 +24,7 @@
 #include "schrodinger/rdkit_extensions/helm.h"
 #include "schrodinger/rdkit_extensions/helm_examples.h"
 #include "schrodinger/test/fixtures.h" // silence_stdlog
-#include "test_common.h"
+#include "test_common.h" // for LocalMonomerDbFixture
 
 using namespace helm;
 using namespace schrodinger::rdkit_extensions;

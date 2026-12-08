@@ -18,7 +18,7 @@
 #include "schrodinger/rdkit_extensions/helm/to_rdkit.h"
 #include "schrodinger/rdkit_extensions/helm/to_string.h"
 #include "schrodinger/rdkit_extensions/helm_examples.h"
-#include "test_common.h"
+#include "test_common.h" // for LocalMonomerDbFixture
 
 using helm::helm_to_rdkit;
 using helm::rdkit_to_helm;
