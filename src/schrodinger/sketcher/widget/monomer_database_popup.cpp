@@ -10,16 +10,24 @@
 #include <QItemSelectionModel>
 #include <QLineEdit>
 #include <QMetaObject>
+#include <QPicture>
 #include <QScreen>
 #include <QSignalBlocker>
+#include <QTimer>
 
+#include <rdkit/GraphMol/RWMol.h>
+
+#include "schrodinger/rdkit_extensions/monomer_mol.h" // ChainType
 #include "schrodinger/sketcher/dialog/custom_title_bar.h"
 #include "schrodinger/sketcher/dialog/file_import_export.h"
+#include "schrodinger/sketcher/image_generation.h"
 #include "schrodinger/sketcher/model/sketcher_model.h"
+#include "schrodinger/sketcher/rdkit/mol_update.h"
 #include "schrodinger/sketcher/sketcher_css_style.h"
 #include "schrodinger/sketcher/ui/ui_monomer_database_popup.h"
 #include "schrodinger/sketcher/widget/monomer_database_filter_popup.h"
 #include "schrodinger/sketcher/widget/monomer_database_table_model.h"
+#include "schrodinger/sketcher/widget/scaled_picture_label.h"
 #include "schrodinger/sketcher/widget/widget_utils.h"
 
 using schrodinger::rdkit_extensions::MonomerDatabase;
@@ -33,6 +41,35 @@ namespace sketcher
 static const QString SEARCH_ICON_PATH = ":icons/search.svg";
 static const QString LOAD_DATABASE_TEXT = "Load Database...";
 static const QString UPDATE_DATABASE_TEXT = "Update Database...";
+
+/// The size of the structure preview when the popup has room for it. The
+/// structure is rendered at this size and then scaled to fit the preview.
+static const QSize PREVIEW_SIZE(240, 240);
+/// The largest scale to render a structure at, so that small structures aren't
+/// blown up to fill the preview. This limit helps to prevent, e.g., the
+/// C-terminal amine from looking wildly out of proportion relative to the
+/// non-natural analogs.
+static constexpr qreal PREVIEW_MAX_SCALE = 1.25;
+
+/**
+ * @return An image of the given SMILES as-is, i.e. with any capping groups and
+ * atom-map numbers, or a null picture if it can't be parsed or rendered
+ */
+static QPicture get_structure_picture(const std::string& smiles)
+{
+    auto mol = get_prepared_mol_from_smiles(smiles);
+    if (mol == nullptr || mol->getNumAtoms() == 0) {
+        return QPicture();
+    }
+    RenderOptions opts;
+    opts.width_height = PREVIEW_SIZE;
+    opts.scale = PREVIEW_MAX_SCALE;
+    try {
+        return get_qpicture(*mol, opts);
+    } catch (...) {
+        return QPicture();
+    }
+}
 
 /**
  * @return The filter to use when the popup opens on the given page
@@ -103,6 +140,19 @@ MonomerDatabasePopup::MonomerDatabasePopup(const SketcherModel* model,
             &MonomerDatabasePopup::onTableClicked);
     connect(table, &MonomerDatabaseTableView::commitRequested, this,
             &MonomerDatabasePopup::chooseRow);
+
+    m_ui->monomer_db_image_lbl->setSizeHint(PREVIEW_SIZE);
+    m_preview_timer = new QTimer(this);
+    m_preview_timer->setSingleShot(true);
+    m_preview_timer->setInterval(0);
+    connect(m_preview_timer, &QTimer::timeout, this,
+            &MonomerDatabasePopup::updatePreview);
+    // Programmatic changes with blocked signals and model resets update the
+    // preview explicitly
+    connect(table->selectionModel(), &QItemSelectionModel::selectionChanged,
+            this, &MonomerDatabasePopup::schedulePreviewUpdate);
+    connect(table->selectionModel(), &QItemSelectionModel::currentChanged, this,
+            &MonomerDatabasePopup::schedulePreviewUpdate);
     connect(m_ui->monomer_db_search_le, &QLineEdit::textChanged, this,
             &MonomerDatabasePopup::updateTableRows);
     connect(close_button, &QToolButton::clicked, this,
@@ -147,6 +197,10 @@ void MonomerDatabasePopup::refreshDatabase()
                                             db.getCoreMonomers()));
     m_ui->monomer_db_load_link->setText(
         has_custom_monomers ? UPDATE_DATABASE_TEXT : LOAD_DATABASE_TEXT);
+    // The preview row's monomer may keep its ID but have a different SMILES,
+    // so never keep showing the old structure. Refiltering schedules an update
+    // that renders the preview row from the new cache.
+    clearPreview();
     refilter();
 }
 
@@ -161,6 +215,8 @@ void MonomerDatabasePopup::refilter()
     m_ui->monomer_db_filter_btn->setStyleSheet(
         m_filter.isFiltering() ? MONOMER_DATABASE_FILTER_BUTTON_FILTERING_STYLE
                                : MONOMER_DATABASE_FILTER_BUTTON_STYLE);
+    m_ui->monomer_db_description_lbl->setText(
+        QString::fromStdString(m_filter.getDescription()));
     updateTableRows();
 }
 
@@ -206,15 +262,51 @@ void MonomerDatabasePopup::updateTableRows()
     syncSelectionToModel();
 }
 
-std::optional<int> MonomerDatabasePopup::getModelSelectedRow() const
+/**
+ * @return The monomer that the model's active draw tool draws on the current
+ * side bar page: the page's database monomer, or the standard monomer button's
+ * monomer (e.g. dA when the A button shows dA). Returns nullopt for any other
+ * draw tool, including the full nucleotide tools.
+ */
+static std::optional<rdkit_extensions::MonomerID>
+get_active_monomer(const SketcherModel& model)
 {
-    if (m_model->getDrawTool() != DrawTool::MONOMER_DB_MONOMER ||
-        m_model->hasActiveSelection()) {
+    switch (model.getDrawTool()) {
+        case DrawTool::MONOMER_DB_MONOMER:
+            return model.getMonomerDbMonomer();
+        case DrawTool::MONOMER:
+            break;
+        default:
+            return std::nullopt;
+    }
+    if (model.getMonomerToolType() == MonomerToolType::AMINO_ACID) {
+        return rdkit_extensions::MonomerID{
+            model.getValueString(ModelKey::AMINO_ACID_SYMBOL).toStdString(),
+            rdkit_extensions::ChainType::PEPTIDE};
+    }
+    if (!NUCLEIC_ACID_TOOL_TO_RES_NAME.contains(model.getNucleicAcidTool())) {
         return std::nullopt;
     }
-    // A monomer that isn't in the table (e.g. because the database changed and
-    // the model hasn't been updated yet) selects nothing
-    return m_table_model->getRow(m_model->getMonomerDbMonomer());
+    return rdkit_extensions::MonomerID{
+        model.getValue(ModelKey::NUCLEIC_ACID_SYMBOL)
+            .value<NucleicAcidMutation>()
+            .symbol.toStdString(),
+        rdkit_extensions::ChainType::RNA};
+}
+
+std::optional<int> MonomerDatabasePopup::getModelSelectedRow() const
+{
+    if (m_model->hasActiveSelection()) {
+        return std::nullopt;
+    }
+    auto monomer = get_active_monomer(*m_model);
+    if (!monomer.has_value()) {
+        return std::nullopt;
+    }
+    // A monomer that isn't in the table (e.g. a native monomer such as A, or a
+    // database monomer that's no longer in the table because the database
+    // changed and the model hasn't been updated yet) selects nothing
+    return m_table_model->getRow(*monomer);
 }
 
 void MonomerDatabasePopup::syncSelectionToModel()
@@ -235,8 +327,64 @@ void MonomerDatabasePopup::syncSelectionToModel()
             selection_model->clearSelection();
         }
     }
-    // The view didn't see the blocked signals, so repaint it explicitly
+    // The view and the preview didn't see the blocked signals, so update them
+    // explicitly
     table->viewport()->update();
+    schedulePreviewUpdate();
+}
+
+std::optional<int> MonomerDatabasePopup::getPreviewRow() const
+{
+    auto* table = m_ui->monomer_db_table;
+    const auto selected = table->selectionModel()->selectedRows();
+    if (selected.size() == 1) {
+        return selected.front().row();
+    }
+    if (auto current = table->currentIndex();
+        current.isValid() && current.row() >= 0 &&
+        current.row() < m_table_model->rowCount()) {
+        return current.row();
+    }
+    return std::nullopt;
+}
+
+void MonomerDatabasePopup::schedulePreviewUpdate()
+{
+    // Restarting a pending timer coalesces the updates
+    m_preview_timer->start();
+}
+
+void MonomerDatabasePopup::clearPreview()
+{
+    m_preview_monomer.reset();
+    m_ui->monomer_db_image_lbl->clearPicture();
+}
+
+void MonomerDatabasePopup::updatePreview()
+{
+    m_preview_timer->stop();
+    // Resolve the preview row now, rather than when the update was scheduled,
+    // so that this always uses the latest table contents
+    const auto row = getPreviewRow();
+    if (!row.has_value()) {
+        clearPreview();
+        return;
+    }
+    auto monomer = m_table_model->getMonomerID(*row);
+    if (m_preview_monomer == monomer) {
+        // the image is cached
+        return;
+    }
+    m_preview_monomer = std::move(monomer);
+    const auto& smiles = m_table_model->getMonomerInfo(*row).smiles;
+    m_ui->monomer_db_image_lbl->setPicture(
+        smiles.has_value() ? get_structure_picture(*smiles) : QPicture());
+}
+
+std::optional<rdkit_extensions::MonomerID>
+MonomerDatabasePopup::getPreviewMonomer() const
+{
+    return m_preview_monomer;
 }
 
 bool MonomerDatabasePopup::canOpen() const
@@ -290,6 +438,9 @@ void MonomerDatabasePopup::openPopup()
     // again.
     m_ui->monomer_db_table->selectionModel()->clearCurrentIndex();
     refilter();
+    // Render the preview before showing the popup, so that it never briefly
+    // shows the structure from when the popup last closed
+    updatePreview();
 
     // On WASM builds, each canvas is its own screen, so this also notices the
     // canvas resizing
