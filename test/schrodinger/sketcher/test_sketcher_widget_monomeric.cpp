@@ -55,6 +55,7 @@ namespace sketcher
 MAKE_ENUM_LOGGABLE(AminoAcidTool)
 MAKE_ENUM_LOGGABLE(MonomerToolType)
 MAKE_ENUM_LOGGABLE(NucleicAcidTool)
+MAKE_ENUM_LOGGABLE(StdNucleobase)
 } // namespace sketcher
 } // namespace schrodinger
 
@@ -995,15 +996,21 @@ BOOST_DATA_TEST_CASE(test_shortcutMutatesHoveredMonomer,
 /**
  * Verify that a keyboard shortcut that doesn't apply to the hovered monomer's
  * type (U while hovering over an amino acid with the nucleic acid tools active)
- * ignores the hovered monomer and switches tools on the current side bar page.
+ * ignores the hovered monomer and behaves as if the cursor were over empty
+ * space: with a monomer tool active, it switches to the U monomer tool, and
+ * with the RNA nucleotide tool active, it changes that tool's base to U.
  */
-BOOST_AUTO_TEST_CASE(test_shortcutIgnoresHoveredMonomerOfWrongType)
+BOOST_DATA_TEST_CASE(test_shortcutIgnoresHoveredMonomerOfWrongType,
+                     boost::unit_test::data::make(
+                         {NucleicAcidTool::N, NucleicAcidTool::RNA_NUCLEOTIDE}),
+                     initial_tool)
 {
     TestSketcherWidget& sk = *TestWidgetFixture::get();
     sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
     sk.show();
     auto* sketcher_model = sk.m_sketcher_model;
-    set_nucleic_acid_tool(sk, NucleicAcidTool::N);
+    set_nucleic_acid_tool(sk, initial_tool);
+    sketcher_model->setValue(ModelKey::RNA_NUCLEOBASE, StdNucleobase::A);
     sk.addFromString("PEPTIDE1{A}$$$$V2.0");
     hover_over_atom(sk, 0);
     send_key_press(sk, Qt::Key_U, "u");
@@ -1011,7 +1018,13 @@ BOOST_AUTO_TEST_CASE(test_shortcutIgnoresHoveredMonomerOfWrongType)
     BOOST_TEST(sketcher_model->getMonomerToolType() ==
                MonomerToolType::NUCLEIC_ACID);
     BOOST_TEST(sketcher_model->getDrawTool() == DrawTool::MONOMER);
-    BOOST_TEST(sketcher_model->getNucleicAcidTool() == NucleicAcidTool::U);
+    if (initial_tool == NucleicAcidTool::RNA_NUCLEOTIDE) {
+        BOOST_TEST(sketcher_model->getNucleicAcidTool() ==
+                   NucleicAcidTool::RNA_NUCLEOTIDE);
+        BOOST_TEST(sketcher_model->getRNANucleobase() == StdNucleobase::U_OR_T);
+    } else {
+        BOOST_TEST(sketcher_model->getNucleicAcidTool() == NucleicAcidTool::U);
+    }
 }
 
 /**

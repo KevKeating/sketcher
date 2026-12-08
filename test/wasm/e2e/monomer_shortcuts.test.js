@@ -126,16 +126,29 @@ test.describe('Monomer keyboard shortcuts', () => {
     await expectChecked(page, 'na_u_btn');
   });
 
-  test('SKETCH-2846: a shortcut that does not apply to the hovered monomer only switches tools', async ({
+  test('SKETCH-2846: a shortcut that does not apply to the hovered monomer ignores the hovered monomer', async ({
     page,
   }) => {
+    // There's no amino acid shortcut for U, so the key acts as if the cursor
+    // were over empty space
     await loadMonomers(page, 'PEPTIDE1{A}$$$$V2.0', 1);
     await showPage(page, 'nucleic');
 
-    // there's no amino acid shortcut for U
+    // The nucleic acid page starts with the RNA nucleotide tool, so U changes
+    // that tool's base
+    expect((await widgetState(page, 'na_rna_btn')).text).toBe('R(A)P');
     await pressKeyOverMonomer(page, 'A', 'u');
+    await expect
+      .poll(async () => (await widgetState(page, 'na_rna_btn')).text, { timeout: 5000 })
+      .toBe('R(U)P');
+    expect((await widgetState(page, 'na_rna_btn')).checked).toBe(true);
 
+    // With a monomer tool active, U switches to the U monomer tool
+    await clickWidget(page, 'na_n_btn');
+    await expectChecked(page, 'na_n_btn');
+    await pressKeyOverMonomer(page, 'A', 'u');
     await expectChecked(page, 'na_u_btn');
+
     expect((await widgetState(page, 'nucleic_monomer_btn')).checked).toBe(true);
     expect(await getExportedHelm(page)).toBe('PEPTIDE1{A}$$$$V2.0');
   });
