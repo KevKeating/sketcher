@@ -18,6 +18,7 @@
 #include "schrodinger/rdkit_extensions/helm/to_rdkit.h"
 #include "schrodinger/rdkit_extensions/helm/to_string.h"
 #include "schrodinger/rdkit_extensions/helm_examples.h"
+#include "test_common.h"
 
 using helm::helm_to_rdkit;
 using helm::rdkit_to_helm;
@@ -44,8 +45,8 @@ BOOST_DATA_TEST_CASE(TestRoundtrippingValidExamples,
     const auto roundtripped_helm = get_roundtripped_helm(input_helm);
     // NOTE: Doing the check this way since some of the inputs do not have the
     // V2.0 suffix
-    BOOST_TEST(boost::starts_with(
-        roundtripped_helm, expected_named_monomer_helm(input_helm)));
+    BOOST_TEST(boost::starts_with(roundtripped_helm,
+                                  expected_named_monomer_helm(input_helm)));
 }
 
 // Check that repetitions can be roundtripped

@@ -24,6 +24,7 @@
 #include "schrodinger/rdkit_extensions/helm.h"
 #include "schrodinger/rdkit_extensions/helm_examples.h"
 #include "schrodinger/test/fixtures.h" // silence_stdlog
+#include "test_common.h"
 
 using namespace helm;
 using namespace schrodinger::rdkit_extensions;
@@ -236,8 +237,8 @@ BOOST_AUTO_TEST_CASE(inline_smiles_equal_to_database_monomer_uses_symbol)
 {
     auto& db = MonomerDatabase::instance();
     db.resetMonomerDefinitions();
-    const auto mol = helm_to_rdkit(
-        "PEPTIDE1{[*N[C@@H](C)C(=O)* |$_R1;;;;;;_R2$|]}$$$$");
+    const auto mol =
+        helm_to_rdkit("PEPTIDE1{[*N[C@@H](C)C(=O)* |$_R1;;;;;;_R2$|]}$$$$");
     BOOST_REQUIRE(mol != nullptr);
     BOOST_REQUIRE_EQUAL(mol->getNumAtoms(), 1);
     const auto* atom = mol->getAtomWithIdx(0);
