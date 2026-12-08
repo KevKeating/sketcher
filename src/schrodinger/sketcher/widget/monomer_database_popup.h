@@ -36,10 +36,14 @@ class SketcherModel;
 /**
  * A popup for searching the monomer database and choosing a monomer from it.
  *
- * The table lists the core monomers with no natural analog plus the custom
- * monomers that don't shadow a core monomer with a natural analog (see
- * get_monomer_database_table_monomers()), filtered and sorted without
- * re-reading the database.
+ * The table lists the core monomers that aren't native, i.e. the core monomers
+ * with no natural analog and the analogs in the standard monomer buttons'
+ * long-press popups (such as dA), plus the custom monomers that don't shadow a
+ * native core monomer (see get_monomer_database_table_monomers()), filtered
+ * and sorted without re-reading the database. Choosing an analog from the
+ * table activates it through its standard monomer button, rather than as the
+ * database monomer (see MonomerToolWidget::activatePopupMonomer()), so it
+ * doesn't become the last-used database monomer.
  *
  * The popup has two modes, which are fixed while it's open:
  *  - In tool mode (no canvas selection), changing rows with the mouse or
@@ -53,9 +57,10 @@ class SketcherModel;
  * The popup closes itself if a canvas selection appears or disappears while
  * it's open.
  *
- * A table row is selected only when the model's active draw tool is the
- * current page's database monomer, there's no canvas selection, and that
- * monomer is in the table.
+ * A table row is selected only when there's no canvas selection, the model's
+ * active draw tool is either the current page's database monomer or a standard
+ * monomer button, and that tool's monomer is in the table (e.g. dA when the A
+ * button shows dA).
  *
  * The right-hand pane describes the filter and shows the atomistic structure of
  * the relevant monomer: the selected row if there is one, otherwise the table's
@@ -104,8 +109,8 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
     void showPopupWithFilter(const MonomerDatabaseFilter& filter);
 
     /**
-     * Select the table row of the model's active database monomer, if there
-     * is one (see the class documentation). Otherwise clear the table
+     * Select the table row of the model's active monomer, if there is one
+     * (see the class documentation). Otherwise clear the table
      * selection, but keep the current index. This never chooses a monomer.
      */
     void syncSelectionToModel();
@@ -268,8 +273,8 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
     void onAvailableGeometryChanged();
 
     /**
-     * @return The table row of the model's active database monomer, if the
-     * table should select it
+     * @return The table row of the model's active monomer, if the table
+     * should select it (see the class documentation)
      */
     std::optional<int> getModelSelectedRow() const;
 
