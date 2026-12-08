@@ -1472,30 +1472,41 @@ const SketcherSideBar* SketcherWidget::getSideBar() const
 }
 
 /**
- * Determine whether we should interpret a keyboard shortcut as an amino acid or
- * a nucleic acid. If there a selection of only amino acids or only nucleic
- * acids (ignoring CHEM and BLOB monomers), then we follow the selection.
- * Otherwise, we go with whatever the side bar is currently set to.
+ * Determine which side bar page (amino acid or nucleic acid) the given monomers
+ * belong to.  CHEM monomers and non-monomeric atoms are ignored.
+ *
+ * @return AMINO_ACID if the monomers are all amino acids, NUCLEIC_ACID if they
+ * are all nucleic acid monomers, or std::nullopt if there are no amino acid or
+ * nucleic acid monomers or there is a mixture of both
  */
-static MonomerToolType
-determine_monomeric_keyboard_shortcut_type(const SketcherModel* const model,
-                                           const ModelObjsByType& targets)
+static std::optional<MonomerToolType> get_monomer_tool_type_for_atoms(
+    const std::unordered_set<const RDKit::Atom*>& atoms)
 {
-    if (targets.atoms.empty()) {
-        // if there's no selection, base the keyboard shortcuts on the current
-        // side bar
-        return model->getMonomerToolType();
+    bool has_peptide = false;
+    bool has_nucleic_acid = false;
+    for (const auto* atom : atoms) {
+        if (!is_atom_monomeric(atom)) {
+            continue;
+        }
+        switch (get_monomer_type(atom)) {
+            case MonomerType::PEPTIDE:
+                has_peptide = true;
+                break;
+            case MonomerType::NA_BASE:
+            case MonomerType::NA_SUGAR:
+            case MonomerType::NA_PHOSPHATE:
+                has_nucleic_acid = true;
+                break;
+            case MonomerType::CHEM:
+                break;
+        }
     }
-    bool has_peptide_selection = model->hasPeptideSelection();
-    bool has_nucleic_acid_selection = model->hasNucleicAcidSelection();
-
-    if (has_peptide_selection && !has_nucleic_acid_selection) {
+    if (has_peptide && !has_nucleic_acid) {
         return MonomerToolType::AMINO_ACID;
-    } else if (has_nucleic_acid_selection && !has_peptide_selection) {
+    } else if (has_nucleic_acid && !has_peptide) {
         return MonomerToolType::NUCLEIC_ACID;
-    } else {
-        return model->getMonomerToolType();
     }
+    return std::nullopt;
 }
 
 void SketcherWidget::keyPressEvent(QKeyEvent* event)
@@ -1519,14 +1530,9 @@ void SketcherWidget::keyPressEvent(QKeyEvent* event)
         if (m_sketcher_model->getToolSet() == ToolSet::ATOMISTIC) {
             handled =
                 handleAtomisticKeyboardShortcuts(event, cursor_pos, targets);
-        } else if (determine_monomeric_keyboard_shortcut_type(m_sketcher_model,
-                                                              targets) ==
-                   MonomerToolType::AMINO_ACID) {
-            handled =
-                handleAminoAcidKeyboardShortcuts(event, cursor_pos, targets);
         } else {
             handled =
-                handleNucleicAcidKeyboardShortcuts(event, cursor_pos, targets);
+                handleMonomericKeyboardShortcuts(event, cursor_pos, targets);
         }
     }
     if (handled) {
@@ -1545,6 +1551,12 @@ void SketcherWidget::updateModelForKeyboardShortcut(
     if (!m_mol_model->hasSelection()) {
         kv_pairs.emplace(kv_pair.first, kv_pair.second);
         m_sketcher_model->setValues(kv_pairs);
+    } else if (auto it = kv_pairs.find(ModelKey::MONOMER_TOOL_TYPE);
+               it != kv_pairs.end()) {
+        // We don't switch tools when working on a selection, but we do switch
+        // the side bar to the page for the selected monomers (which may not be
+        // the current page) so that the user can see the corresponding tools
+        m_sketcher_model->setValues({*it});
     }
     // Finally, interact with models
     if (has_targets) {
@@ -1671,6 +1683,41 @@ bool SketcherWidget::handleAtomisticKeyboardShortcuts(
             return false;
         }
     }
+}
+
+bool SketcherWidget::handleMonomericKeyboardShortcuts(
+    QKeyEvent* event, const QPointF& cursor_pos, const ModelObjsByType& targets)
+{
+    auto handle_for_page = [this, event,
+                            &cursor_pos](const MonomerToolType page,
+                                         const ModelObjsByType& page_targets) {
+        if (page == MonomerToolType::AMINO_ACID) {
+            return handleAminoAcidKeyboardShortcuts(event, cursor_pos,
+                                                    page_targets);
+        }
+        return handleNucleicAcidKeyboardShortcuts(event, cursor_pos,
+                                                  page_targets);
+    };
+
+    // If the selected or hovered monomers all belong on the other side bar
+    // page, then we assume that the user wants to modify them and is just on
+    // the wrong page, so we interpret the key press for their page. The
+    // handlers switch the side bar to that page.
+    auto current_page = m_sketcher_model->getMonomerToolType();
+    auto target_page =
+        get_monomer_tool_type_for_atoms(targets.atoms).value_or(current_page);
+    if (handle_for_page(target_page, targets)) {
+        return true;
+    }
+    if (target_page != current_page && !m_mol_model->hasSelection()) {
+        // The key has no meaning for the hovered monomer (e.g. U while
+        // hovering over an amino acid), so ignore the hovered monomer and
+        // interpret the key press for the current page, as if the cursor were
+        // over empty space
+        return handle_for_page(current_page,
+                               ModelObjsByType({}, {}, {}, {}, {}));
+    }
+    return false;
 }
 
 bool SketcherWidget::handleAminoAcidKeyboardShortcuts(
