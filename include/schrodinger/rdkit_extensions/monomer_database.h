@@ -286,6 +286,14 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
                                          std::optional<ChainType> polymer_type,
                                          bool non_natural_only) const;
 
+    // Returns the monomers of the given polymer type that are in effect: each
+    // symbol appears once, as its custom definition if one exists and as its
+    // core definition otherwise. A custom monomer that overrides a core monomer
+    // takes the core monomer's place in the list; other custom monomers follow
+    // the core monomers. Monomers without a symbol are omitted.
+    std::vector<MonomerInfo>
+    getActiveMonomersByPolymerType(ChainType polymer_type) const;
+
     // this is private because we don't want to allow managing
     // just any db -- we require the proper schema!
     MonomerDatabase();

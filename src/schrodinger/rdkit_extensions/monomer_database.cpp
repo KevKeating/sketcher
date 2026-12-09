@@ -1061,21 +1061,12 @@ MonomerDatabase::findMonomerBySmiles(const std::string& smiles,
     auto cache_it = m_monomer_smiles_signature_cache.find(polymer_type);
     if (cache_it == m_monomer_smiles_signature_cache.end()) {
         std::vector<monomer_smiles_candidate_t> candidates;
-        std::unordered_set<std::string> visited_symbols;
-        for (const auto& info : getMonomersByPolymerType(polymer_type)) {
-            if (!info.symbol || !visited_symbols.insert(*info.symbol).second) {
-                continue;
-            }
-            // getMonomerSmiles resolves custom definitions before core entries.
-            // Use it so a custom definition shadowing a core symbol is
-            // considered only in its active form.
-            const auto monomer_smiles =
-                getMonomerSmiles(*info.symbol, polymer_type);
-            if (!monomer_smiles) {
+        for (const auto& info : getActiveMonomersByPolymerType(polymer_type)) {
+            if (!info.smiles) {
                 continue;
             }
             if (const auto candidate =
-                    get_monomer_smiles_signature(*monomer_smiles)) {
+                    get_monomer_smiles_signature(*info.smiles)) {
                 candidates.push_back(
                     {MonomerID{*info.symbol, polymer_type}, *candidate});
             }
@@ -1652,22 +1643,8 @@ MonomerDatabase::getEnumeratedCoreRGroupSmiles() const
     }
 
     enumerated_core_rgroup_smiles_map_t monomers_by_smiles;
-    std::vector<MonomerInfo> effective_monomers;
-    std::unordered_map<std::string, size_t> positions;
-    for (auto& monomer : getMonomersByPolymerType(ChainType::PEPTIDE)) {
-        if (!monomer.symbol) {
-            continue;
-        }
-        // Custom definitions follow core definitions and override the same ID.
-        auto [it, inserted] =
-            positions.try_emplace(*monomer.symbol, effective_monomers.size());
-        if (inserted) {
-            effective_monomers.push_back(std::move(monomer));
-        } else {
-            effective_monomers[it->second] = std::move(monomer);
-        }
-    }
-    for (const auto& info : effective_monomers) {
+    for (const auto& info :
+         getActiveMonomersByPolymerType(ChainType::PEPTIDE)) {
         if (!info.core_smiles || info.core_smiles->empty() || !info.rgroups ||
             info.rgroups->empty() || *info.rgroups == "\"\"") {
             continue;
@@ -1958,6 +1935,28 @@ MonomerDatabase::getMonomersByPolymerType(ChainType polymer_type) const
 {
     return getMonomers({m_core_monomers_db, m_custom_monomers_db}, polymer_type,
                        false);
+}
+
+std::vector<MonomerInfo>
+MonomerDatabase::getActiveMonomersByPolymerType(ChainType polymer_type) const
+{
+    std::vector<MonomerInfo> active_monomers;
+    std::unordered_map<std::string, size_t> positions;
+    // getMonomersByPolymerType() lists custom monomers after core monomers, so
+    // a later monomer with the same symbol overrides an earlier one
+    for (auto& monomer : getMonomersByPolymerType(polymer_type)) {
+        if (!monomer.symbol) {
+            continue;
+        }
+        auto [it, inserted] =
+            positions.try_emplace(*monomer.symbol, active_monomers.size());
+        if (inserted) {
+            active_monomers.push_back(std::move(monomer));
+        } else {
+            active_monomers[it->second] = std::move(monomer);
+        }
+    }
+    return active_monomers;
 }
 
 std::vector<MonomerInfo> MonomerDatabase::getCustomMonomers() const
