@@ -23,7 +23,6 @@
 #include "schrodinger/rdkit_extensions/helm/to_string.h"
 #include "schrodinger/rdkit_extensions/helm.h"
 #include "schrodinger/test/fixtures.h" // silence_stdlog
-#include "test_common.h"               // for LocalMonomerDbFixture
 
 using namespace helm;
 using namespace schrodinger::rdkit_extensions;
@@ -230,22 +229,6 @@ BOOST_DATA_TEST_CASE(TestConversionOfLinearMonomers,
                      helm_info)
 {
     check_helm_conversion(helm_info);
-}
-
-BOOST_AUTO_TEST_CASE(inline_smiles_equal_to_database_monomer_uses_symbol)
-{
-    auto& db = MonomerDatabase::instance();
-    db.resetMonomerDefinitions();
-    const auto mol =
-        helm_to_rdkit("PEPTIDE1{[*N[C@@H](C)C(=O)* |$_R1;;;;;;_R2$|]}$$$$");
-    BOOST_REQUIRE(mol != nullptr);
-    BOOST_REQUIRE_EQUAL(mol->getNumAtoms(), 1);
-    const auto* atom = mol->getAtomWithIdx(0);
-    BOOST_CHECK_EQUAL(get_atom_label(atom), "A");
-    auto is_smiles = true;
-    atom->getPropIfPresent(SMILES_MONOMER, is_smiles);
-    BOOST_CHECK(!is_smiles);
-    db.resetMonomerDefinitions();
 }
 
 BOOST_DATA_TEST_CASE(TestConversionOfMulticharacterMonomers,
@@ -615,28 +598,6 @@ BOOST_DATA_TEST_CASE_F(
     }
 }
 
-/**
- * Convert the given HELM to RDKit and back, both with and without exceptions
- * enabled, and check that the result matches the expected HELM
- */
-static void check_helm_roundtrip(const std::string& test_helm,
-                                 const std::string& expected_helm)
-{
-    // turn on exceptions
-    {
-        constexpr auto do_throw = true;
-        auto mol = helm_to_rdkit(test_helm, do_throw);
-        BOOST_TEST(rdkit_to_helm(*mol) == expected_helm);
-    }
-
-    // turn on logging
-    {
-        constexpr auto do_throw = false;
-        auto mol = helm_to_rdkit(test_helm, do_throw);
-        BOOST_TEST(rdkit_to_helm(*mol) == expected_helm);
-    }
-}
-
 BOOST_DATA_TEST_CASE(
     TestLinearPolymerSupport,
     bdata::make(std::vector<std::string>{
@@ -650,6 +611,7 @@ BOOST_DATA_TEST_CASE(
         R"(CHEM1{[[*:1]OCCCCC=C]}$$$$V2.0)",
         R"(CHEM1{[[*:2]C(=O)[C@H](C)N([*:1])CC]}$$$$V2.0)",
         R"(PEPTIDE1{A.[C(=O)[C@H](C)N([*:1])C]}$$$$V2.0)",
+        R"(PEPTIDE1{A.[[*:2]C(=O)[C@H](C)N([*:1])C]}$$$$V2.0)",
         R"(PEPTIDE1{A.C.D}"Polymer 1"|PEPTIDE2{D.A.C}"Polymer 2"$$$$V2.0)",
         R"(CHEM1{*}$$$$V2.0)",
         R"(CHEM1{[SMCC]}|PEPTIDE1{L.M}$$$$V2.0)",
@@ -666,6 +628,7 @@ BOOST_DATA_TEST_CASE(
         R"(PEPTIDE1{[*C(=O)[C@H](C)N(*)C |$_R2;;;;;;_R1;;;$]}$$$$V2.0)",
         R"(PEPTIDE1{[C(=O)[C@H](C)N(*)C |$_;;;;;;;_R1;;;$]}$$$$V2.0)",
         R"(PEPTIDE1{[C(=O)[C@H](C)N([*])C |$_;;;;;;;_R1;;;$]}$$$$V2.0)",
+        R"(PEPTIDE1{[C[C@@H](N*)C(*)=O |$;;;_R1;;_R2;;$|].[O=C(*)[C@@H](C(C)C)N* |$;;_R2;;;;;;_R1;$|].[O=C(*)[C@@H](CC(C)C)N* |$;;_R2;;;;;;;_R1;$|]}$$$$V2.0)",
         R"(PEPTIDE1{*"IL6"}$$$$V2.0)",
         R"(PEPTIDE1{A.A.C"mutation".D.E.E}$$$$V2.0)",
         R"(BLOB1{Bead}"Aminated Polystyrene"|PEPTIDE1{A.G.T}$$$$V2.0)",
@@ -721,23 +684,19 @@ BOOST_DATA_TEST_CASE(
     }),
     test_helm)
 {
-    check_helm_roundtrip(test_helm, test_helm);
-}
+    // turn on exceptions
+    {
+        constexpr auto do_throw = true;
+        auto mol = helm_to_rdkit(test_helm, do_throw);
+        BOOST_TEST(rdkit_to_helm(*mol) == test_helm);
+    }
 
-// Inline SMILES that match a monomer in the database are written out using
-// that monomer's symbol
-BOOST_DATA_TEST_CASE(
-    TestLinearPolymerSupportWithDatabaseMonomerSmiles,
-    bdata::make(std::vector<std::string>{
-        R"(PEPTIDE1{A.[[*:2]C(=O)[C@H](C)N([*:1])C]}$$$$V2.0)",
-        R"(PEPTIDE1{[C[C@@H](N*)C(*)=O |$;;;_R1;;_R2;;$|].[O=C(*)[C@@H](C(C)C)N* |$;;_R2;;;;;;_R1;$|].[O=C(*)[C@@H](CC(C)C)N* |$;;_R2;;;;;;;_R1;$|]}$$$$V2.0)",
-    }) ^ bdata::make(std::vector<std::string>{
-             R"(PEPTIDE1{A.[meA]}$$$$V2.0)",
-             R"(PEPTIDE1{[dA].[dV].[dL]}$$$$V2.0)",
-         }),
-    test_helm, expected_helm)
-{
-    check_helm_roundtrip(test_helm, expected_helm);
+    // turn on logging
+    {
+        constexpr auto do_throw = false;
+        auto mol = helm_to_rdkit(test_helm, do_throw);
+        BOOST_TEST(rdkit_to_helm(*mol) == test_helm);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(TestAttachmentPointIsUsed)
@@ -839,6 +798,6 @@ BOOST_AUTO_TEST_CASE(TestInlineSmilesParsing)
         auto test_atom = mol->getAtomWithIdx(0);
         auto is_smiles = false;
         BOOST_TEST(test_atom->getPropIfPresent(SMILES_MONOMER, is_smiles));
-        BOOST_TEST(is_smiles == false);
+        BOOST_TEST(is_smiles == true);
     }
 }

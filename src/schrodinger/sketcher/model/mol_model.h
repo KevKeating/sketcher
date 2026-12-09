@@ -1711,7 +1711,9 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
 };
 
 /**
- * Convert the text to either a molecule or a reaction
+ * Convert the text to either a molecule or a reaction. Any inline SMILES
+ * monomers in a molecule that are equivalent to a monomer from the monomer
+ * database are replaced with that database monomer.
  *
  * @param text the text to convert
  * @param format the format to interpret the text as

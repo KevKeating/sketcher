@@ -3386,8 +3386,9 @@ convert_text_to_mol_or_reaction(const std::string& text,
     auto probably_a_reaction = [](const auto& text) {
         return boost::starts_with(text, "$RXN") || boost::contains(text, ">>");
     };
+    boost::shared_ptr<RDKit::RWMol> mol;
     try {
-        return to_rdkit(text, format);
+        mol = to_rdkit(text, format);
     } catch (const std::exception&) {
         try { // if molecule parsing fails, see if it's a reaction
             return to_rdkit_reaction(text, format);
@@ -3400,6 +3401,10 @@ convert_text_to_mol_or_reaction(const std::string& text,
         }
         throw;
     }
+    // Show any inline SMILES monomers (e.g. from HELM) that are equivalent to
+    // a monomer from the monomer database as that database monomer
+    rdkit_extensions::replace_smiles_monomers_with_database_monomers(*mol);
+    return mol;
 }
 
 void add_mol_or_reaction_to_mol_model(

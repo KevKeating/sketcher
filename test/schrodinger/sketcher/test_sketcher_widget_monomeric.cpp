@@ -46,6 +46,7 @@ using schrodinger::rdkit_extensions::ChainType;
 using schrodinger::rdkit_extensions::Format;
 
 BOOST_TEST_DONT_PRINT_LOG_VALUE(ChainType)
+BOOST_TEST_DONT_PRINT_LOG_VALUE(Format)
 
 BOOST_GLOBAL_FIXTURE(TestWidgetFixture);
 
@@ -1245,6 +1246,28 @@ BOOST_AUTO_TEST_CASE(
     BOOST_TEST(sk.getString(Format::HELM) == "PEPTIDE1{G.G}$$$$V2.0");
     dialog->reject();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+/**
+ * Importing HELM with inline SMILES that are equivalent to a monomer from the
+ * monomer database shows that database monomer instead. Inline SMILES without
+ * an equivalent database monomer are kept as SMILES monomers.
+ */
+BOOST_DATA_TEST_CASE(test_import_helm_replaces_smiles_monomers_with_db_monomers,
+                     boost::unit_test::data::make({Format::HELM,
+                                                   Format::AUTO_DETECT}),
+                     format)
+{
+    TestSketcherWidget& sk = *TestWidgetFixture::get();
+    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
+    sk.addFromString("PEPTIDE1{[*N[C@@H](C)C(=O)* |$_R1;;;;;;_R2$|].G.[C(=O)["
+                     "C@H](C)N([*:1])C]}$$$$V2.0",
+                     format);
+    BOOST_TEST(sk.getString(Format::HELM) ==
+               "PEPTIDE1{A.G.[C(=O)[C@H](C)N([*:1])C]}$$$$V2.0");
+    const auto* mol = sk.m_mol_model->getMol();
+    BOOST_TEST(!mol->getAtomWithIdx(0)->getProp<bool>(SMILES_MONOMER));
+    BOOST_TEST(mol->getAtomWithIdx(2)->getProp<bool>(SMILES_MONOMER));
 }
 
 /**

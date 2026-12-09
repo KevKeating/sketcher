@@ -7,11 +7,9 @@
 #include <fmt/format.h>
 #include <iterator>
 #include <memory>
-#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include <rdkit/GraphMol/RWMol.h>
@@ -220,40 +218,6 @@ void condense_monomer_list(const std::string_view& polymer_id,
     return std::string{monomer_id};
 }
 
-/**
- * Determine the monomer ID and type to use when adding the given HELM monomer
- * to a monomeric molecule. Inline SMILES monomers that match a monomer in the
- * monomer database are converted to the corresponding regular monomer.
- *
- * @param polymer_id The ID of the polymer that contains the monomer, e.g.
- * "PEPTIDE1"
- * @param monomer The HELM monomer
- * @return The monomer ID and the monomer type
- */
-[[nodiscard]] std::pair<std::string, MonomerType>
-get_monomer_id_and_type(const std::string_view& polymer_id,
-                        const monomer& monomer)
-{
-    auto monomer_id = get_monomer_id(polymer_id, monomer);
-    if (!monomer.is_smiles) {
-        return {monomer_id, MonomerType::REGULAR};
-    }
-    std::optional<ChainType> chain_type;
-    try {
-        chain_type = getChainType(polymer_id);
-    } catch (const std::out_of_range&) {
-        // Unknown polymer types such as BLOB do not have a monomer DB
-        // namespace, so keep their inline structures unchanged.
-        return {monomer_id, MonomerType::SMILES};
-    }
-    if (const auto database_monomer =
-            MonomerDatabase::instance().findMonomerBySmiles(
-                std::string{monomer.id}, *chain_type)) {
-        return {database_monomer->symbol, MonomerType::REGULAR};
-    }
-    return {monomer_id, MonomerType::SMILES};
-}
-
 [[nodiscard]] ::RDKit::RWMol create_helm_polymer(const polymer& polymer)
 {
     // NOTE: Not making this static because gcc complains it's unused
@@ -307,10 +271,10 @@ get_monomer_id_and_type(const std::string_view& polymer_id,
     int prev_backbone_idx = -1;
     unsigned int residue_number = 1;
     for (const auto& monomer : polymer.monomers) {
-        const auto [monomer_id, monomer_type] =
-            get_monomer_id_and_type(polymer.id, monomer);
-        auto idx = addMonomer(mol, monomer_id, residue_number, polymer.id,
-                              monomer_type);
+        auto monomer_type =
+            monomer.is_smiles ? MonomerType::SMILES : MonomerType::REGULAR;
+        auto idx = addMonomer(mol, get_monomer_id(polymer.id, monomer),
+                              residue_number, polymer.id, monomer_type);
         ++residue_number;
         auto atom = mol.getAtomWithIdx(idx);
         if (!monomer.annotation.empty()) {
