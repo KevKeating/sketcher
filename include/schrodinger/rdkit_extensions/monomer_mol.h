@@ -124,7 +124,7 @@ mutateMonomer(RDKit::ROMol& monomer_mol, const unsigned int monomer_idx,
  * @param monomer_mol The molecule to modify in place
  */
 RDKIT_EXTENSIONS_API void
-replace_smiles_monomers_with_database_monomers(RDKit::ROMol& monomer_mol);
+replaceSmilesMonomersWithDatabaseMonomers(RDKit::ROMol& monomer_mol);
 
 /*
  * Add a connection between two monomers in the molecule. The connection has
@@ -199,15 +199,5 @@ validateAttachmentPoints(const RDKit::Atom& monomer,
 RDKIT_EXTENSIONS_API void
 validateAttachmentPoints(const RDKit::ROMol& mol,
                          const MonomerDatabase* monomer_db = nullptr);
-
-/**
- * Normalize numbered attachment points in an atomistic monomer molecule so each
- * is represented by a dummy atom with a CXSMILES atom label such as "_R1".
- * Attachment points may initially be represented by atom-map numbers,
- * isotope-numbered dummy atoms, or CXSMILES atom labels. Atom-mapped leaving
- * atoms are replaced by labeled dummy atoms. A heavy atom marked only with a
- * CXSMILES label receives a new bonded dummy atom.
- */
-RDKIT_EXTENSIONS_API void normalize_attachment_points(RDKit::RWMol& mol);
 
 } // namespace schrodinger::rdkit_extensions

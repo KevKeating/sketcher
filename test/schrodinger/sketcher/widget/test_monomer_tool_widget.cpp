@@ -23,6 +23,7 @@
 #include <QTest>
 #include <QTimer>
 
+#include "../custom_monomer_test_helpers.h"
 #include "../monomer_database_test_helpers.h"
 #include "../test_common.h"
 #include "schrodinger/rdkit_extensions/monomer_database.h"
@@ -1260,25 +1261,6 @@ BOOST_AUTO_TEST_CASE(activate_popup_monomer)
     }
     BOOST_TEST(pinged.empty());
     BOOST_CHECK(model.getNucleicAcidTool() == NucleicAcidTool::P);
-}
-
-/**
- * Open the custom monomer dialog from the widget's custom monomer button and
- * accept the given structure in it
- */
-static void accept_custom_monomer(MonomerToolWidget& widget,
-                                  const std::string& smiles,
-                                  ChainType chain_type)
-{
-    auto* button = widget.findChild<CustomMonomerButton*>("custom_monomer_btn");
-    BOOST_REQUIRE(button != nullptr);
-    auto* menu = button->findChild<QMenu*>();
-    BOOST_REQUIRE(menu != nullptr);
-    menu->actions()[0]->trigger();
-    auto* dialog = button->findChild<CustomMonomerDialog*>();
-    BOOST_REQUIRE(dialog != nullptr);
-    emit dialog->customMonomerAccepted(smiles, chain_type);
-    delete dialog;
 }
 
 /**

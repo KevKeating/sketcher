@@ -3381,7 +3381,8 @@ void MolModel::kekulize()
 std::variant<boost::shared_ptr<RDKit::RWMol>,
              boost::shared_ptr<RDKit::ChemicalReaction>>
 convert_text_to_mol_or_reaction(const std::string& text,
-                                const rdkit_extensions::Format format)
+                                const rdkit_extensions::Format format,
+                                const bool replace_smiles_monomers)
 {
     auto probably_a_reaction = [](const auto& text) {
         return boost::starts_with(text, "$RXN") || boost::contains(text, ">>");
@@ -3401,9 +3402,9 @@ convert_text_to_mol_or_reaction(const std::string& text,
         }
         throw;
     }
-    // Show any inline SMILES monomers (e.g. from HELM) that are equivalent to
-    // a monomer from the monomer database as that database monomer
-    rdkit_extensions::replace_smiles_monomers_with_database_monomers(*mol);
+    if (replace_smiles_monomers) {
+        rdkit_extensions::replaceSmilesMonomersWithDatabaseMonomers(*mol);
+    }
     return mol;
 }
 
@@ -3438,7 +3439,8 @@ void add_text_to_mol_model(MolModel& mol_model, const std::string& text,
                            const bool recenter_view,
                            const bool enforce_monomer_validity)
 {
-    auto mol_or_reaction = convert_text_to_mol_or_reaction(text, format);
+    auto mol_or_reaction = convert_text_to_mol_or_reaction(
+        text, format, /*replace_smiles_monomers=*/true);
     add_mol_or_reaction_to_mol_model(mol_model, mol_or_reaction, position,
                                      recenter_view, enforce_monomer_validity);
 }

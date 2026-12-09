@@ -178,8 +178,13 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // layout as an inline SMILES monomer of the specified polymer type.
     // Ignore formatting and cosmetic CXSMILES metadata, retaining stereo.
     // Compare explicit leaving groups only when both structures specify them,
-    // ignoring their protonation state. Custom definitions override core ones;
-    // multiple matches resolve to the lexically first HELM symbol.
+    // ignoring their protonation state. A custom definition that overrides a
+    // core monomer replaces the core definition for that symbol. When
+    // multiple monomers match, prefer, in order:
+    //  1. standard monomers, i.e. monomers that are their own natural analog
+    //  2. monomers whose symbol is in the core database (including custom
+    //     overrides of core monomers) over monomers only in the custom database
+    //  3. the lexically first HELM symbol
     // Returns nullopt for invalid, unmatched, or ambiguous attachment labels.
     [[nodiscard]] std::optional<MonomerID>
     findMonomerBySmiles(const std::string& smiles,

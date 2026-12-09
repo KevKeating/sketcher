@@ -482,7 +482,7 @@ BOOST_DATA_TEST_CASE(
     input_helm, expected_helm)
 {
     auto monomer_mol = to_rdkit(input_helm, Format::HELM);
-    replace_smiles_monomers_with_database_monomers(*monomer_mol);
+    replaceSmilesMonomersWithDatabaseMonomers(*monomer_mol);
     BOOST_TEST(to_string(*monomer_mol, Format::HELM) == expected_helm);
 }
 
@@ -496,7 +496,7 @@ BOOST_AUTO_TEST_CASE(test_replace_smiles_monomers_with_database_monomers_props)
         const auto* monomer = monomer_mol->getAtomWithIdx(0);
         BOOST_TEST(monomer->getProp<bool>(SMILES_MONOMER));
 
-        replace_smiles_monomers_with_database_monomers(*monomer_mol);
+        replaceSmilesMonomersWithDatabaseMonomers(*monomer_mol);
         BOOST_TEST(monomer->getProp<std::string>(ATOM_LABEL) == "A");
         BOOST_TEST(!monomer->getProp<bool>(SMILES_MONOMER));
         BOOST_TEST(monomer->getMonomerInfo()->getResidueName() == "A");
@@ -505,7 +505,7 @@ BOOST_AUTO_TEST_CASE(test_replace_smiles_monomers_with_database_monomers_props)
     {
         // atomistic molecules are left unchanged
         auto atomistic_mol = RDKit::v2::SmilesParse::MolFromSmiles("CCO");
-        replace_smiles_monomers_with_database_monomers(*atomistic_mol);
+        replaceSmilesMonomersWithDatabaseMonomers(*atomistic_mol);
         BOOST_TEST(RDKit::MolToSmiles(*atomistic_mol) == "CCO");
     }
 }
