@@ -175,7 +175,9 @@ attachmentPointIsUsed(const RDKit::Atom& monomer,
 /*
  * Checks monomer connections to make sure the following is true:
  *      * attachment points are not used multiple times
- *      * used attachment points are supported by the monomer database
+ *      * inline SMILES contains its used attachment points
+ *      * symbolic monomers have their used attachment points in the monomer
+ *        database, if provided
  *
  * @param monomer: the monomer to look at
  * @param monomer_db: the monomer database to get monomer information from
@@ -187,7 +189,9 @@ validateAttachmentPoints(const RDKit::Atom& monomer,
 /*
  * Checks all connections to make sure the following is true:
  *      * attachment points are not used multiple times
- *      * used attachment points are supported by the monomer database
+ *      * inline SMILES contains its used attachment points
+ *      * symbolic monomers have their used attachment points in the monomer
+ *        database, if provided
  *
  * @param mol: the monomeristic mol to look at
  * @param monomer_db: the monomer database to get monomer information from
