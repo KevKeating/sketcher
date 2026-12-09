@@ -560,8 +560,8 @@ void MonomerToolWidget::onCustomMonomerDialogAccepted(
     const auto custom_monomer_value = QVariant::fromValue(
         std::make_pair(QString::fromStdString(smiles), monomer_type));
     if (model->hasActiveSelection()) {
-        // setValue also pings the model to mutate the selection, while
-        // remembering the custom monomer for the next time the dialog opens.
+        // setValue pings the model, which mutates the selection. The draw tool
+        // is left unchanged.
         model->setValue(ModelKey::CUSTOM_MONOMER, custom_monomer_value);
         return;
     }
