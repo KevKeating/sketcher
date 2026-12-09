@@ -5,6 +5,7 @@
 #include <boost/test/data/test_case.hpp>
 #include <boost/test/unit_test.hpp>
 #include <algorithm>
+#include <map>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -42,11 +43,28 @@ BOOST_DATA_TEST_CASE(TestRoundtrippingValidExamples,
         return;
     }
 
+    // Inline SMILES that match a monomer in the database are written out using
+    // that monomer's symbol, so these examples don't roundtrip unchanged
+    static const std::map<std::string, std::string> expected_named_helm{
+        {R"(PEPTIDE1{A.[[*:2]C(=O)[C@H](C)N([*:1])C].A}$$$$)",
+         R"(PEPTIDE1{A.[meA].A}$$$$)"},
+        {R"(PEPTIDE1{A.[[*:2]C(=O)[C@H](C)N([*:1])C]}$$$$)",
+         R"(PEPTIDE1{A.[meA]}$$$$)"},
+        {R"(PEPTIDE1{[[*:2]C(=O)[C@H](C)N([*:1])C]}$$$$)",
+         R"(PEPTIDE1{[meA]}$$$$)"},
+        {R"(RNA1{R(C)[OP([*:1])([*:2])=O]}$$$$V2.0)", R"(RNA1{R(C)P}$$$$V2.0)"},
+        {R"(PEPTIDE1{[C[C@@H](N*)C(*)=O |$;;;_R1;;_R2;;$|].[O=C(*)[C@@H](C(C)C)N* |$;;_R2;;;;;;_R1;$|].[O=C(*)[C@@H](CC(C)C)N* |$;;_R2;;;;;;;_R1;$|]}$$$$V2.0)",
+         R"(PEPTIDE1{[dA].[dV].[dL]}$$$$V2.0)"},
+    };
+    const auto named_helm = expected_named_helm.find(input_helm);
+    const auto& expected_helm = named_helm == expected_named_helm.end()
+                                    ? input_helm
+                                    : named_helm->second;
+
     const auto roundtripped_helm = get_roundtripped_helm(input_helm);
     // NOTE: Doing the check this way since some of the inputs do not have the
     // V2.0 suffix
-    BOOST_TEST(boost::starts_with(roundtripped_helm,
-                                  expected_named_monomer_helm(input_helm)));
+    BOOST_TEST(boost::starts_with(roundtripped_helm, expected_helm));
 }
 
 // Check that repetitions can be roundtripped
