@@ -1554,9 +1554,9 @@ void SketcherWidget::updateModelForKeyboardShortcut(
         m_sketcher_model->setValues(kv_pairs);
     } else if (auto it = kv_pairs.find(ModelKey::MONOMER_TOOL_TYPE);
                it != kv_pairs.end()) {
-        // We don't switch tools when working on a selection, but we do switch
-        // the side bar to the page for the selected monomers (which may not be
-        // the current page) so that the user can see the corresponding tools
+        // if the keyboard shortcut applies to the hovered peptide or nucleic
+        // acid monomer, then make sure that the side bar is set the correct
+        // polymer type
         m_sketcher_model->setValues({*it});
     }
     // Finally, interact with models
