@@ -2,7 +2,6 @@
 
 #include <initializer_list>
 #include <limits>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -86,11 +85,6 @@ struct RDKIT_EXTENSIONS_API MonomerID {
     ChainType chain_type;
 
     bool operator==(const MonomerID&) const = default;
-};
-
-struct monomer_smiles_signature_t {
-    std::string structure;
-    std::map<unsigned int, std::string> leaving_groups;
 };
 
 class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
@@ -186,7 +180,8 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // multiple matches resolve to the lexically first HELM symbol.
     // Returns nullopt for invalid, unmatched, or ambiguous attachment labels.
     [[nodiscard]] std::optional<MonomerID>
-    findMonomerBySmiles(const std::string& smiles, ChainType polymer_type) const;
+    findMonomerBySmiles(const std::string& smiles,
+                        ChainType polymer_type) const;
 
     [[nodiscard]] opt_string_t getNaturalAnalog(const std::string& monomer_id,
                                                 ChainType polymer_type) const;
@@ -251,10 +246,10 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     getComplexMonomerQueries() const;
 
   private:
-    struct monomer_smiles_candidate_t {
-        MonomerID id;
-        monomer_smiles_signature_t smiles;
-    };
+    // A monomer from the database paired with its SMILES signature. Defined in
+    // monomer_database.cpp so that the signature type stays private to that
+    // file.
+    struct monomer_smiles_candidate_t;
 
     // Read the monomers from each of the given DBs, in order, skipping any
     // null DB handles.
@@ -294,11 +289,12 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     mutable std::optional<enumerated_core_smiles_map_t>
         m_enumerated_core_smiles_cache;
 
-    // Parsed active monomer structures, cached per polymer type and cleared
-    // with the other derived data after a database update.
+    // SMILES signatures of the active monomer definitions, used by
+    // findMonomerBySmiles. Cached per polymer type and cleared with the other
+    // derived data after a database update.
     mutable std::unordered_map<ChainType,
                                std::vector<monomer_smiles_candidate_t>>
-        m_normalized_monomer_smiles_cache;
+        m_monomer_smiles_signature_cache;
 
     // Cache for complex monomer queries
     mutable std::optional<std::vector<ResidueQuery>> m_complex_monomer_queries;

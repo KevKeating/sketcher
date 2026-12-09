@@ -46,7 +46,6 @@ using managed_stmt_t =
 
 namespace
 {
-using schrodinger::rdkit_extensions::monomer_smiles_signature_t;
 using schrodinger::rdkit_extensions::MonomerInfo;
 
 constexpr std::string_view monomer_defs_table{"monomer_definitions"};
@@ -629,9 +628,57 @@ std::vector<std::string> enumerate_smiles(const std::string& smiles)
     return enumerated_smiles;
 }
 
+/**
+ * A key used to decide whether two monomer SMILES describe the same monomer,
+ * regardless of how each one was written. Two monomers match if their
+ * structures are identical and, for every attachment point where both
+ * signatures have an entry in leaving_groups, those entries are identical.
+ * Created by get_monomer_smiles_signature().
+ */
+struct monomer_smiles_signature_t {
+    /// Canonical CXSMILES of the monomer, with every attachment point written
+    /// as an R-group dummy atom (i.e. with leaving atoms replaced by dummy
+    /// atoms). The only CXSMILES data included is AND/OR stereo groups.
+    std::string structure;
+
+    /// Explicit leaving atoms, keyed by attachment point number. Each value
+    /// is the leaving atom's "<atomic number>/<isotope>/<radical electrons>".
+    /// Charges and hydrogens on leaving atoms are deliberately omitted so that
+    /// differences in protonation state don't prevent a match. Attachment
+    /// points without an explicit leaving atom (i.e. ones written as a
+    /// wildcard or as an _R label on a core atom) have no entry.
+    std::map<unsigned int, std::string> leaving_groups;
+};
+
+/**
+ * Compute the signature used to decide whether two monomer SMILES describe
+ * the same monomer. Unlike canonicalize_monomer_smiles(), which produces the
+ * SMILES that is stored in the database, this function discards information
+ * that findMonomerBySmiles() treats as irrelevant, so its output is only
+ * suitable for comparisons. Specifically:
+ *  - Attachment points written as atom maps (e.g. [OH:2]), numbered wildcards
+ *    (e.g. [2*]), or CXSMILES _R atom labels (e.g. |$;_R2$|) all give the
+ *    same signature. An _R label on a core atom (as opposed to on a leaving
+ *    atom) is treated as an attachment point with no leaving group.
+ *  - Hydrogens that are not attachment points are removed (subject to
+ *    RDKit's default removeHs rules).
+ *  - Absolute stereo groups and all other CXSMILES data except AND/OR stereo
+ *    groups (e.g. PDB atom names stored as atom properties) are omitted.
+ *
+ * @param smiles The monomer SMILES or CXSMILES
+ * @return The signature, or std::nullopt if the SMILES cannot be parsed or
+ * sanitized, if two atoms use the same attachment point number, or if a
+ * leaving atom is not bonded to exactly one non-hydrogen atom.
+ */
 std::optional<monomer_smiles_signature_t>
-normalize_monomer_smiles(const std::string& smiles)
+get_monomer_smiles_signature(const std::string& smiles)
 {
+    // The canonical SMILES in the signature changes depending on whether we
+    // use legacy or modern stereo, so force modern stereo here. Otherwise,
+    // changing the global setting after the signature cache is populated
+    // could prevent stereo monomers from matching.
+    schrodinger::rdkit_extensions::UseModernStereoPerception use_modern_stereo;
+
     RDKit::SmilesParserParams params;
     params.removeHs = false;
     std::unique_ptr<RDKit::RWMol> mol;
@@ -647,9 +694,8 @@ normalize_monomer_smiles(const std::string& smiles)
     // Keep hydrogen attachment atoms even when their number uses a CX label.
     for (auto* atom : mol->atoms()) {
         if (atom->getAtomicNum() == 1) {
-            if (const auto number =
-                    schrodinger::rdkit_extensions::getMonomerAttachmentPointNumber(
-                        *atom)) {
+            if (const auto number = schrodinger::rdkit_extensions::
+                    getMonomerAttachmentPointNumber(*atom)) {
                 atom->setAtomMapNum(*number);
             }
         }
@@ -725,6 +771,11 @@ namespace schrodinger
 {
 namespace rdkit_extensions
 {
+struct MonomerDatabase::monomer_smiles_candidate_t {
+    MonomerID id;
+    monomer_smiles_signature_t signature;
+};
+
 // this needs to live in the same namespace as MonomerInfo
 static MonomerInfo tag_invoke(boost::json::value_to_tag<MonomerInfo>,
                               boost::json::value const& jv)
@@ -992,16 +1043,17 @@ opt_string_t MonomerDatabase::getMonomerSmiles(const std::string& monomer_id,
                                   smiles_getter, boost::trim_copy(monomer_id));
 }
 
-std::optional<MonomerID> MonomerDatabase::findMonomerBySmiles(
-    const std::string& smiles, ChainType polymer_type) const
+std::optional<MonomerID>
+MonomerDatabase::findMonomerBySmiles(const std::string& smiles,
+                                     ChainType polymer_type) const
 {
-    const auto query = normalize_monomer_smiles(smiles);
+    const auto query = get_monomer_smiles_signature(smiles);
     if (!query) {
         return std::nullopt;
     }
 
-    auto cache_it = m_normalized_monomer_smiles_cache.find(polymer_type);
-    if (cache_it == m_normalized_monomer_smiles_cache.end()) {
+    auto cache_it = m_monomer_smiles_signature_cache.find(polymer_type);
+    if (cache_it == m_monomer_smiles_signature_cache.end()) {
         std::vector<monomer_smiles_candidate_t> candidates;
         std::unordered_set<std::string> visited_symbols;
         for (const auto& info : getMonomersByPolymerType(polymer_type)) {
@@ -1017,7 +1069,7 @@ std::optional<MonomerID> MonomerDatabase::findMonomerBySmiles(
                 continue;
             }
             if (const auto candidate =
-                    normalize_monomer_smiles(*monomer_smiles)) {
+                    get_monomer_smiles_signature(*monomer_smiles)) {
                 candidates.push_back(
                     {MonomerID{*info.symbol, polymer_type}, *candidate});
             }
@@ -1027,20 +1079,20 @@ std::optional<MonomerID> MonomerDatabase::findMonomerBySmiles(
         std::ranges::sort(candidates, {}, [](const auto& candidate) {
             return candidate.id.symbol;
         });
-        cache_it = m_normalized_monomer_smiles_cache
+        cache_it = m_monomer_smiles_signature_cache
                        .emplace(polymer_type, std::move(candidates))
                        .first;
     }
 
     for (const auto& candidate : cache_it->second) {
-        if (candidate.smiles.structure != query->structure) {
+        if (candidate.signature.structure != query->structure) {
             continue;
         }
         bool leaving_groups_match = true;
         for (const auto& [number, query_group] : query->leaving_groups) {
             const auto candidate_group =
-                candidate.smiles.leaving_groups.find(number);
-            if (candidate_group != candidate.smiles.leaving_groups.end() &&
+                candidate.signature.leaving_groups.find(number);
+            if (candidate_group != candidate.signature.leaving_groups.end() &&
                 candidate_group->second != query_group) {
                 leaving_groups_match = false;
                 break;
@@ -1451,7 +1503,7 @@ MonomerDatabase::getComplexMonomerQueries() const
 void MonomerDatabase::onDatabaseChanged()
 {
     m_enumerated_core_smiles_cache.reset();
-    m_normalized_monomer_smiles_cache.clear();
+    m_monomer_smiles_signature_cache.clear();
     m_complex_monomer_queries.reset();
     m_database_changed();
 }
