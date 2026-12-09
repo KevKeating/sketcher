@@ -1554,9 +1554,11 @@ void SketcherWidget::updateModelForKeyboardShortcut(
         m_sketcher_model->setValues(kv_pairs);
     } else if (auto it = kv_pairs.find(ModelKey::MONOMER_TOOL_TYPE);
                it != kv_pairs.end()) {
-        // if the keyboard shortcut applies to the hovered peptide or nucleic
-        // acid monomer, then make sure that the side bar is set the correct
-        // polymer type
+        // If the keyboard shortcut applies to a hovered or selected monomer,
+        // make sure that the side bar is set the correct polymer type.  (If the
+        // keyboard shortcut doesn't apply to a hovered or selected monomer,
+        // then this call is guaranteed to set MONOMER_TOOL_TYPE to its current
+        // value, so there won't be any model change.)
         m_sketcher_model->setValues({*it});
     }
     // Finally, interact with models
@@ -1702,7 +1704,7 @@ bool SketcherWidget::handleMonomericKeyboardShortcuts(
 
     // If the selected or hovered monomers are either all peptides or all
     // nucleic acids (ignoring CHEM monomers), then we assume that the keyboard
-    // shortcut is meant to apply to the selected/hovered polymer type.  We also
+    // shortcut is meant to apply to the selected/hovered polymer type. We also
     // switch the side bar page so that it matches what the user is currently
     // working on.
     auto current_page = m_sketcher_model->getMonomerToolType();
