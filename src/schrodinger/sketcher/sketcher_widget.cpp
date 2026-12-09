@@ -1475,9 +1475,10 @@ const SketcherSideBar* SketcherWidget::getSideBar() const
  * Determine which side bar page (amino acid or nucleic acid) the given monomers
  * belong to.  CHEM monomers and non-monomeric atoms are ignored.
  *
- * @return AMINO_ACID if the monomers are all amino acids, NUCLEIC_ACID if they
- * are all nucleic acid monomers, or std::nullopt if there are no amino acid or
- * nucleic acid monomers or there is a mixture of both
+ * @return AMINO_ACID if the monomers are all amino acids (or CHEM),
+ * NUCLEIC_ACID if they are all nucleic acid (or CHEM) monomers, or std::nullopt
+ * if there are either no amino acid or nucleic acid monomers or a mixture of
+ * both
  */
 static std::optional<MonomerToolType> get_monomer_tool_type_for_atoms(
     const std::unordered_set<const RDKit::Atom*>& atoms)
@@ -1699,10 +1700,11 @@ bool SketcherWidget::handleMonomericKeyboardShortcuts(
                                                   page_targets);
     };
 
-    // If the selected or hovered monomers all belong on the other side bar
-    // page, then we assume that the user wants to modify them and is just on
-    // the wrong page, so we interpret the key press for their page. The
-    // handlers switch the side bar to that page.
+    // If the selected or hovered monomers are either all peptides or all
+    // nucleic acids (ignoring CHEM monomers), then we assume that the keyboard
+    // shortcut is meant to apply to the selected/hovered polymer type.  We also
+    // switch the side bar page so that it matches what the user is currently
+    // working on.
     auto current_page = m_sketcher_model->getMonomerToolType();
     auto target_page =
         get_monomer_tool_type_for_atoms(targets.atoms).value_or(current_page);
