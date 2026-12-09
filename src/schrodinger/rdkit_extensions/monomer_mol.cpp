@@ -9,7 +9,6 @@
 #include <rdkit/GraphMol/MonomerInfo.h>
 
 #include <algorithm>
-#include <cctype>
 #include <iostream>
 #include <ranges>
 #include <unordered_map>
@@ -20,68 +19,12 @@
 #include "schrodinger/rdkit_extensions/capture_rdkit_log.h"
 #include "schrodinger/rdkit_extensions/helm.h"
 #include "schrodinger/rdkit_extensions/helm/helm_parser.h" // for is_smiles_monomer
+#include "schrodinger/rdkit_extensions/monomer_attachment_points.h"
 #include "schrodinger/rdkit_extensions/monomer_database.h"
 #include "schrodinger/rdkit_extensions/rgroup.h"
 
 namespace schrodinger::rdkit_extensions
 {
-
-std::optional<unsigned int>
-getMonomerAttachmentPointNumber(const RDKit::Atom& atom)
-{
-    unsigned int map_num = 0;
-    if (atom.getPropIfPresent(RDKit::common_properties::molAtomMapNumber,
-                              map_num) &&
-        map_num > 0) {
-        return map_num;
-    }
-    std::string label;
-    if (atom.getPropIfPresent(RDKit::common_properties::atomLabel, label) &&
-        label.starts_with("_R")) {
-        const auto digits = std::string_view{label}.substr(2);
-        if (digits.empty() ||
-            !std::ranges::all_of(digits, [](const unsigned char c) {
-                return std::isdigit(c) != 0;
-            })) {
-            return std::nullopt;
-        }
-        try {
-            const auto number =
-                static_cast<unsigned int>(std::stoul(label.substr(2)));
-            return number > 0 ? std::make_optional(number) : std::nullopt;
-        } catch (const std::exception&) {
-            return std::nullopt;
-        }
-    }
-    if (atom.getAtomicNum() == 0 && atom.getIsotope() > 0) {
-        return atom.getIsotope();
-    }
-    return std::nullopt;
-}
-
-void normalizeMonomerAttachmentPoints(RDKit::RWMol& mol)
-{
-    const auto input_atom_count = mol.getNumAtoms();
-    for (auto atom_idx = 0u; atom_idx < input_atom_count; ++atom_idx) {
-        auto* atom = mol.getAtomWithIdx(atom_idx);
-        const auto number = getMonomerAttachmentPointNumber(*atom);
-        if (!number) {
-            continue;
-        }
-        auto dummy = make_new_r_group(*number);
-        if (atom->getAtomMapNum() > 0 || atom->getAtomicNum() <= 1) {
-            mol.replaceAtom(atom_idx, dummy.get());
-        } else {
-            atom->clearProp(RDKit::common_properties::atomLabel);
-            if (atom->getNumExplicitHs() > 0) {
-                atom->setNumExplicitHs(atom->getNumExplicitHs() - 1);
-            }
-            const auto dummy_idx = mol.addAtom(dummy.get());
-            mol.addBond(atom_idx, dummy_idx, RDKit::Bond::SINGLE);
-        }
-    }
-    mol.updatePropertyCache(false);
-}
 
 namespace
 {
@@ -949,6 +892,40 @@ void validateAttachmentPoints(const RDKit::ROMol& mol,
     if (errors.size() != 0) {
         throw std::runtime_error(std::string{errors.data(), errors.size()});
     }
+}
+
+void normalize_attachment_points(RDKit::RWMol& mol)
+{
+    // Adding atoms invalidates atom iterators, so only visit atoms from the
+    // input molecule by index.
+    const auto input_atom_count = mol.getNumAtoms();
+    for (auto atom_idx = 0u; atom_idx < input_atom_count; ++atom_idx) {
+        auto* atom = mol.getAtomWithIdx(atom_idx);
+        const auto attachment_point_num = get_attachment_point_num(*atom);
+        if (!attachment_point_num) {
+            continue;
+        }
+
+        auto dummy = make_new_r_group(*attachment_point_num);
+        // Atom-map numbers mark leaving atoms in database monomer SMILES,
+        // including heavy atoms such as the C-terminal oxygen of a peptide.
+        // Replace the leaving atom so the dummy bonds directly to the core.
+        if (atom->getAtomMapNum() > 0 || atom->getAtomicNum() <= 1) {
+            mol.replaceAtom(atom_idx, dummy.get());
+            continue;
+        }
+
+        // Map numbers were handled above and isotope numbers only count on
+        // dummy atoms, so only a CXSMILES label can mark a heavy core atom.
+        atom->clearProp(RDKit::common_properties::atomLabel);
+        if (atom->getNumExplicitHs() > 0) {
+            atom->setNumExplicitHs(atom->getNumExplicitHs() - 1);
+        }
+        const auto dummy_idx = mol.addAtom(dummy.get());
+        mol.addBond(atom_idx, dummy_idx, RDKit::Bond::SINGLE);
+    }
+
+    mol.updatePropertyCache(false);
 }
 
 } // namespace schrodinger::rdkit_extensions

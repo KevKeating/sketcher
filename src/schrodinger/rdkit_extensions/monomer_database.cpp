@@ -34,6 +34,7 @@
 #include "sqlite3.h"
 
 #include "schrodinger/rdkit_extensions/capture_rdkit_log.h"
+#include "schrodinger/rdkit_extensions/monomer_attachment_points.h"
 #include "schrodinger/rdkit_extensions/monomer_mol.h" // ChainType
 #include "schrodinger/rdkit_extensions/monomer_db_schema.h"
 #include "schrodinger/rdkit_extensions/monomer_db_default_monomers.h"
@@ -694,8 +695,9 @@ get_monomer_smiles_signature(const std::string& smiles)
     // Keep hydrogen attachment atoms even when their number uses a CX label.
     for (auto* atom : mol->atoms()) {
         if (atom->getAtomicNum() == 1) {
-            if (const auto number = schrodinger::rdkit_extensions::
-                    getMonomerAttachmentPointNumber(*atom)) {
+            if (const auto number =
+                    schrodinger::rdkit_extensions::get_attachment_point_num(
+                        *atom)) {
                 atom->setAtomMapNum(*number);
             }
         }
@@ -708,8 +710,7 @@ get_monomer_smiles_signature(const std::string& smiles)
     monomer_smiles_signature_t result;
     for (const auto* atom : mol->atoms()) {
         const auto number =
-            schrodinger::rdkit_extensions::getMonomerAttachmentPointNumber(
-                *atom);
+            schrodinger::rdkit_extensions::get_attachment_point_num(*atom);
         if (!number) {
             continue;
         }
@@ -745,7 +746,7 @@ get_monomer_smiles_signature(const std::string& smiles)
     }
 
     try {
-        schrodinger::rdkit_extensions::normalizeMonomerAttachmentPoints(*mol);
+        schrodinger::rdkit_extensions::normalize_attachment_points(*mol);
         RDKit::MolOps::sanitizeMol(*mol);
         // Unmarked stereocenters are already absolute. The editor may add an
         // explicit ABS group; it does not change their meaning. Retain AND/OR

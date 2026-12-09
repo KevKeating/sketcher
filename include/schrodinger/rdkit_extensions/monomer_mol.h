@@ -54,19 +54,6 @@ RDKIT_EXTENSIONS_API ChainType toChainType(std::string_view chain_type);
 
 RDKIT_EXTENSIONS_API std::string toString(ChainType chain_type);
 
-/**
- * Return a monomer attachment number encoded as an atom map, isotope on a
- * wildcard, or CXSMILES `_R<number>` atom label.
- */
-[[nodiscard]] RDKIT_EXTENSIONS_API std::optional<unsigned int>
-getMonomerAttachmentPointNumber(const RDKit::Atom& atom);
-
-/**
- * Normalize numbered attachment points to dummy atoms. Mapped leaving atoms
- * are replaced; CXSMILES labels on core heavy atoms add a dummy at that site.
- */
-RDKIT_EXTENSIONS_API void normalizeMonomerAttachmentPoints(RDKit::RWMol& mol);
-
 /*
  * Add a monomer to the molecule
  *
@@ -193,5 +180,15 @@ validateAttachmentPoints(const RDKit::Atom& monomer,
 RDKIT_EXTENSIONS_API void
 validateAttachmentPoints(const RDKit::ROMol& mol,
                          const MonomerDatabase* monomer_db = nullptr);
+
+/**
+ * Normalize numbered attachment points in an atomistic monomer molecule so each
+ * is represented by a dummy atom with a CXSMILES atom label such as "_R1".
+ * Attachment points may initially be represented by atom-map numbers,
+ * isotope-numbered dummy atoms, or CXSMILES atom labels. Atom-mapped leaving
+ * atoms are replaced by labeled dummy atoms. A heavy atom marked only with a
+ * CXSMILES label receives a new bonded dummy atom.
+ */
+RDKIT_EXTENSIONS_API void normalize_attachment_points(RDKit::RWMol& mol);
 
 } // namespace schrodinger::rdkit_extensions
