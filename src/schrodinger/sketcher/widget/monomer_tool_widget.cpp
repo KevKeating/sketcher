@@ -132,7 +132,7 @@ MonomerToolWidget::MonomerToolWidget(QWidget* parent) :
     // run first
     m_database_connection =
         rdkit_extensions::MonomerDatabase::instance().subscribeToChanges(
-            [this](const rdkit_extensions::MonomerDatabase*) {
+            [this]() {
                 QMetaObject::invokeMethod(
                     this, [this]() { updateMonomerSymbolPopups(); },
                     Qt::AutoConnection);

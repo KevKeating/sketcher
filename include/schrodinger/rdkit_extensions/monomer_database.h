@@ -1,5 +1,6 @@
 #pragma once
 
+#include <concepts>
 #include <initializer_list>
 #include <limits>
 #include <memory>
@@ -120,6 +121,19 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     [[nodiscard]] boost::signals2::scoped_connection subscribeToChanges(
         const boost::signals2::signal<void(const MonomerDatabase*)>::slot_type&
             callback);
+
+    // Subscribe a callback that doesn't need the previous database. See the
+    // overload above for details.
+    template <typename Callback>
+    requires(std::invocable<Callback&> &&
+             !std::invocable<Callback&, const MonomerDatabase*>)
+        [[nodiscard]] boost::signals2::scoped_connection
+        subscribeToChanges(Callback&& callback)
+    {
+        return subscribeToChanges(
+            [callback = std::forward<Callback>(callback)](
+                const MonomerDatabase*) mutable { callback(); });
+    }
 
     // Populate the custom monomers table with the given SQL.
     // Note that any prior custom definitions will be dropped

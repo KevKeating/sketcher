@@ -35,14 +35,14 @@ BOOST_AUTO_TEST_CASE(database_change_subscriptions)
     int notifications = 0;
     int second_notifications = 0;
     {
-        auto connection = db.subscribeToChanges([&](const MonomerDatabase*) {
+        auto connection = db.subscribeToChanges([&]() {
             ++notifications;
             // Readers can query the completed update from a callback.
             BOOST_CHECK_EQUAL(db.getMonomerDefinitions(false), "[]");
         });
         {
-            auto second = db.subscribeToChanges(
-                [&](const MonomerDatabase*) { ++second_notifications; });
+            auto second =
+                db.subscribeToChanges([&]() { ++second_notifications; });
             // Insertion delegates to load when no custom database exists.
             db.insertMonomersFromJson("[]");
             BOOST_CHECK_EQUAL(notifications, 1);
@@ -67,6 +67,19 @@ BOOST_AUTO_TEST_CASE(database_change_subscriptions)
     }
     db.resetMonomerDefinitions();
     BOOST_CHECK_EQUAL(notifications, 6);
+}
+
+BOOST_AUTO_TEST_CASE(database_change_subscription_overloads)
+{
+    // Callbacks that can accept the previous database receive it, even if they
+    // could also be called without arguments
+    auto& db = MonomerDatabase::instance();
+    db.resetMonomerDefinitions();
+    int num_args = -1;
+    auto connection = db.subscribeToChanges(
+        [&](auto... args) { num_args = sizeof...(args); });
+    db.loadMonomersFromJson("[]");
+    BOOST_CHECK_EQUAL(num_args, 1);
 }
 
 BOOST_AUTO_TEST_CASE(database_change_snapshots)
@@ -436,8 +449,7 @@ BOOST_AUTO_TEST_CASE(TestUpdateCustomDB)
     BOOST_REQUIRE_EQUAL(res.second.size(), 0);
 
     int notifications = 0;
-    auto connection = monomer_db.subscribeToChanges(
-        [&](const MonomerDatabase*) { ++notifications; });
+    auto connection = monomer_db.subscribeToChanges([&]() { ++notifications; });
     monomer_db.loadMonomersFromSQLiteFile(
         LocalMonomerDbFixture::test_custom_monomer_db);
     BOOST_CHECK_EQUAL(notifications, 1);

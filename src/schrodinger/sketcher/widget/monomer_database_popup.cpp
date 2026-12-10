@@ -176,8 +176,8 @@ MonomerDatabasePopup::MonomerDatabasePopup(const SketcherModel* model,
 
     // Read the database directly rather than relying on any other database
     // listener (such as SketcherModel) having run first
-    m_database_connection = MonomerDatabase::instance().subscribeToChanges(
-        [this](const MonomerDatabase*) {
+    m_database_connection =
+        MonomerDatabase::instance().subscribeToChanges([this]() {
             QMetaObject::invokeMethod(
                 this, [this]() { refreshDatabase(); }, Qt::AutoConnection);
         });
