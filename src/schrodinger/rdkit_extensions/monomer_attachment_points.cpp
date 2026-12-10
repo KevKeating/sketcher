@@ -1,6 +1,3 @@
-// -------------------------------------------------------------------------
-// Helpers for attachment points in the atomistic structures of HELM monomers.
-// Copyright Schrodinger LLC, All Rights Reserved.
 #include "schrodinger/rdkit_extensions/monomer_attachment_points.h"
 
 #include <optional>

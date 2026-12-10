@@ -2,10 +2,7 @@
 
 /**
  * Numbered attachment points in the atomistic structure of a HELM monomer
- * (e.g. a monomer database SMILES or an inline SMILES monomer). The atoms and
- * molecules passed to these functions belong to the atomistic monomer
- * definition, not to a monomeric molecule in which each atom represents a
- * whole monomer.
+ * (e.g. a monomer database SMILES or an inline SMILES monomer).
  */
 
 #include "schrodinger/rdkit_extensions/definitions.h"

@@ -1752,7 +1752,7 @@ SKETCHER_API void add_mol_or_reaction_to_mol_model(
     const bool enforce_monomer_validity = true);
 
 /**
- * Add the molecule or reaction to the given MolModel.  Any inline SMILES
+ * Add the molecule or reaction to the given MolModel. Any inline SMILES
  * monomers that are equivalent to a monomer from the monomer database are
  * replaced with that database monomer (i.e. this function calls
  * convert_text_to_mol_or_reaction with replace_smiles_monomers set to true).

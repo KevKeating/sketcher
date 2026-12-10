@@ -117,9 +117,7 @@ mutateMonomer(RDKit::ROMol& monomer_mol, const unsigned int monomer_idx,
  * MonomerDatabase::findMonomerBySmiles for how equivalence is determined.
  * SMILES monomers without an equivalent database monomer, and SMILES monomers
  * in polymers without a monomer database namespace (e.g. BLOB), are left
- * unchanged, as are all other atoms. Note that helm::helm_to_rdkit does not do
- * this replacement, so HELM inline SMILES are kept as SMILES monomers unless
- * this function is called.
+ * unchanged, as are all other atoms.
  *
  * @param monomer_mol The molecule to modify in place
  */

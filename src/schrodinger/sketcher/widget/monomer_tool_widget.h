@@ -158,8 +158,9 @@ class SKETCHER_API MonomerToolWidget : public AbstractDrawToolWidget
     /**
      * Respond to the user clicking OK in the custom monomer dialog. If the
      * sketched structure matches a database monomer, that monomer is activated
-     * (see activateMonomerTool()). Otherwise, the structure is activated as a
-     * custom monomer.
+     * (either via the side bar button for that monomer, if such a button or via
+     * the database monomer button). Otherwise, the structure is activated as a
+     * SMILES monomer.
      * @param smiles A SMILES string representing the sketched monomer
      * @param monomer_type The monomer type that the user selected in the dialog
      */

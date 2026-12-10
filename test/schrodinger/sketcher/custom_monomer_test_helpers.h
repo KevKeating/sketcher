@@ -1,6 +1,5 @@
 /**
- * @file
- * @brief Helpers for C++ tests that use the custom monomer button and dialog.
+ * Helpers for C++ tests that use the custom monomer button and dialog.
  */
 
 #pragma once

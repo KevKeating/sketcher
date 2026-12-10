@@ -548,10 +548,11 @@ void MonomerToolWidget::onCustomMonomerDialogAccepted(
         rdkit_extensions::MonomerDatabase::instance().findMonomerBySmiles(
             smiles, monomer_type);
     if (database_monomer) {
-        // The structure is already in the database, so use the database
-        // monomer instead of a SMILES monomer. This either activates it (e.g.
-        // through the A button if the user drew alanine) or, if there's a
-        // selection, mutates the selected monomers.
+        // The structure is already in the database, so use the database monomer
+        // instead of a SMILES monomer. This either activates it (through the
+        // side bar button if the user drew a standard monomer (e.g. alanine or
+        // dA), or through the monomer database button otherwise) or, if there's
+        // a selection, mutates the selected monomers.
         activateMonomerTool(*database_monomer);
         return;
     }

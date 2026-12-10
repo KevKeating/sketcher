@@ -110,11 +110,11 @@ class SKETCHER_API SketcherWidget : public QWidget
     boost::shared_ptr<RDKit::ChemicalReaction> getRDKitReaction() const;
 
     /**
-     * Any inline SMILES monomers in the text that are equivalent to a monomer
-     * from the monomer database are loaded as that database monomer.
-     *
      * @param text serialized molecule/reaction to load into the sketcher
      * @param format specified format of the input text
+     *
+     * @note inline SMILES monomers in the text that are equivalent to a monomer
+     * from the monomer database are first converted to that database monomer.
      */
     void addFromString(const std::string& text,
                        rdkit_extensions::Format format =
@@ -653,11 +653,11 @@ class SKETCHER_API SketcherWidget : public QWidget
     void onMolModelChanged(const bool molecule_changed);
 
     /**
-     * Attempt to add the given text to the MolModel instance. Any inline SMILES
-     * monomers that are equivalent to a monomer from the monomer database are
-     * replaced with that database monomer. See
-     * convert_text_to_mol_or_reaction and add_mol_or_reaction_to_mol_model in
-     * mol_model.h for param documentation.
+     * Attempt to add the given text to the MolModel instance. See
+     * add_mol_or_reaction_to_mol_model in mol_model.h for param documentation.
+     *
+     * @note Any inline SMILES monomers that are equivalent to a monomer from
+     * the monomer database are replaced with that database monomer.
      *
      * @throw std::exception in any of the following scenarios:
      *   - the text cannot be interpretted as the specified format
