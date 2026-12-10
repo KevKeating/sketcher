@@ -1106,7 +1106,7 @@ std::optional<MonomerID>
 MonomerDatabase::findMonomerBySmiles(const std::string& smiles,
                                      ChainType polymer_type) const
 {
-    auto matches = findMonomersBySmiles(smiles, polymer_type);
+    auto matches = findAllMonomersBySmiles(smiles, polymer_type);
     if (matches.empty()) {
         return std::nullopt;
     }
@@ -1114,8 +1114,8 @@ MonomerDatabase::findMonomerBySmiles(const std::string& smiles,
 }
 
 std::vector<MonomerID>
-MonomerDatabase::findMonomersBySmiles(const std::string& smiles,
-                                      ChainType polymer_type) const
+MonomerDatabase::findAllMonomersBySmiles(const std::string& smiles,
+                                         ChainType polymer_type) const
 {
     const auto query = get_monomer_smiles_signature(smiles);
     if (!query) {

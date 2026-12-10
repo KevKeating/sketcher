@@ -220,8 +220,8 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // first element, if any, is the monomer that findMonomerBySmiles returns).
     // Returns an empty vector for invalid or unmatched SMILES.
     [[nodiscard]] std::vector<MonomerID>
-    findMonomersBySmiles(const std::string& smiles,
-                         ChainType polymer_type) const;
+    findAllMonomersBySmiles(const std::string& smiles,
+                            ChainType polymer_type) const;
 
     [[nodiscard]] opt_string_t getNaturalAnalog(const std::string& monomer_id,
                                                 ChainType polymer_type) const;

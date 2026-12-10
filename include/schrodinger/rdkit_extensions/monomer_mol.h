@@ -130,7 +130,7 @@ struct MonomerReplacement {
 /**
  * Determine which monomers in the given molecule need to change so that they
  * agree with a monomer database. Equivalence between structures is determined
- * by MonomerDatabase::findMonomersBySmiles.
+ * by MonomerDatabase::findAllMonomersBySmiles.
  *  - An inline SMILES monomer that is equivalent to a monomer in new_db is
  *    replaced with that database monomer.
  *  - If old_db is given, it is the database that the molecule's monomer

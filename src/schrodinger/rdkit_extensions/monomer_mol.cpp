@@ -559,7 +559,8 @@ find_database_monomer_replacement(const std::string& symbol,
         // comparing structures for unchanged monomers
         return std::nullopt;
     }
-    const auto matches = new_db.findMonomersBySmiles(*old_smiles, chain_type);
+    const auto matches =
+        new_db.findAllMonomersBySmiles(*old_smiles, chain_type);
     if (std::ranges::any_of(matches, [&symbol](const auto& match) {
             return match.symbol == symbol;
         })) {
