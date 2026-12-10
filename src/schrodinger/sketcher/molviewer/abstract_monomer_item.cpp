@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include <QBuffer>
+#include <QFontMetricsF>
 #include <QGraphicsScene>
 #include <QPainter>
 #include <QSvgGenerator>
@@ -14,7 +15,6 @@
 #include "schrodinger/sketcher/molviewer/coord_utils.h"
 #include "schrodinger/sketcher/molviewer/scene_utils.h"
 #include "schrodinger/sketcher/rdkit/mol_update.h"
-#include "schrodinger/rdkit_extensions/convert.h"
 #include "schrodinger/rdkit_extensions/helm.h"
 #include "schrodinger/rdkit_extensions/monomer_database.h"
 #include "schrodinger/rdkit_extensions/monomer_mol.h"
@@ -62,12 +62,8 @@ static QString get_tool_tip_containing_smiles_image(
     const bool is_dark_mode)
 {
     // convert the SMILES string to an RDKit molecule
-    boost::shared_ptr<RDKit::RWMol> smiles_mol;
-    try {
-        smiles_mol = rdkit_extensions::to_rdkit(
-            smiles, rdkit_extensions::Format::EXTENDED_SMILES);
-        prepare_mol(*smiles_mol);
-    } catch (...) {
+    auto smiles_mol = get_prepared_mol_from_smiles(smiles);
+    if (smiles_mol == nullptr) {
         // if we can't parse the SMILES, then leave the tool tip empty
         return QString();
     }
@@ -155,9 +151,25 @@ void AbstractMonomerItem::paint(QPainter* painter,
     painter->setPen(m_border_pen);
     painter->setBrush(m_border_brush);
     painter->drawPath(m_border_path);
-    painter->setPen(m_main_label_pen);
     painter->setFont(m_main_label_font);
-    painter->drawText(m_main_label_left_baseline, m_main_label_text);
+
+    if (m_main_label_is_truncated) {
+        // The item is sized and the text is centered using the shortened
+        // label, so the clipped path makes the extra character visibly
+        // truncated in the right-side padding.
+        paint_text_with_fade_out(*painter, m_main_label_text,
+                                 m_main_label_fade_text,
+                                 m_main_label_left_baseline, m_main_label_font,
+                                 m_main_label_pen.color(), m_border_path);
+
+        // Ensure that the clipped glyph never paints over the border.
+        painter->setPen(m_border_pen);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPath(m_border_path);
+    } else {
+        painter->setPen(m_main_label_pen);
+        painter->drawText(m_main_label_left_baseline, m_main_label_text);
+    }
     painter->restore();
 }
 
@@ -198,16 +210,12 @@ qreal AbstractMonomerItem::scaleBasedOnFontSize(qreal num) const
     return num * m_fonts.size() / DEFAULT_FONT_SIZE;
 }
 
-QString elide_text(const std::string& text)
+void AbstractMonomerItem::setMainLabelText(const std::string& text)
 {
-    auto qtext = QString::fromStdString(text);
-    if (text.length() > MAX_MONOMER_LABEL_LENGTH) {
-        // shorten the string and add ellipses
-        return qtext.left(MAX_MONOMER_LABEL_LENGTH - 1) +
-               QString::fromUtf16(u"\u2026");
-    } else {
-        return qtext;
-    }
+    const auto full_text = QString::fromStdString(text);
+    m_main_label_text = elide_text(text);
+    m_main_label_is_truncated = m_main_label_text != full_text;
+    m_main_label_fade_text = get_fade_out_text(full_text);
 }
 
 bool is_standard_nucleotide(const std::string& res_name)
@@ -372,15 +380,6 @@ QColor get_color_for_monomer(
     }
 
     return default_color;
-}
-
-QPointF center_text_in_rect(const QString& text, const QFontMetricsF& fm,
-                            const QRectF& rect)
-{
-    auto text_rect = fm.tightBoundingRect(text);
-    auto text_rect_origin_loc = -text_rect.bottomLeft();
-    text_rect.moveCenter(rect.center());
-    return text_rect.bottomLeft() + text_rect_origin_loc;
 }
 
 } // namespace sketcher

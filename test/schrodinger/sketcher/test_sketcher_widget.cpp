@@ -2,11 +2,9 @@
 
 #include <memory>
 #include <string>
-#include <tuple>
 
 #include <QGraphicsSvgItem>
 #include <QKeyEvent>
-#include <QMouseEvent>
 #include <QString>
 
 #include <rdkit/GraphMol/ChemReactions/Reaction.h>
@@ -18,23 +16,24 @@
 #include <boost/test/unit_test.hpp>
 
 #include "schrodinger/rdkit_extensions/convert.h"
-#include "schrodinger/rdkit_extensions/monomer_database.h"
-#include "schrodinger/sketcher/menu/atom_context_menu.h"
 #include "schrodinger/sketcher/menu/cut_copy_action_manager.h"
-#include "schrodinger/sketcher/menu/monomer_context_menu.h"
 #include "schrodinger/sketcher/menu/selection_context_menu.h"
 #include "schrodinger/sketcher/menu/sketcher_top_bar_menus.h"
-#include "schrodinger/sketcher/molviewer/monomer_utils.h"
-#include "schrodinger/sketcher/rdkit/monomeric.h"
 #include "schrodinger/sketcher/rdkit/coord_utils.h"
+#include "schrodinger/sketcher/image_generation.h"
 #include "schrodinger/sketcher/molviewer/atom_item.h"
 #include "schrodinger/sketcher/molviewer/bond_item.h"
 #include "schrodinger/sketcher/molviewer/scene.h"
 #include "schrodinger/sketcher/sketcher_widget.h"
 #include "schrodinger/sketcher/ui/ui_sketcher_widget.h"
 #include "schrodinger/sketcher/widget/sketcher_top_bar.h"
-#include "schrodinger/test/checkexceptionmsg.h"
+#include "sketcher_widget_test_fixture.h"
 #include "test_common.h"
+
+/**
+ * Tests for SketcherWidget that don't involve monomeric models or tools. Tests
+ * for monomeric functionality are in test_sketcher_widget_monomeric.cpp.
+ */
 
 using namespace schrodinger::sketcher;
 using schrodinger::rdkit_extensions::Format;
@@ -46,38 +45,31 @@ using schrodinger::rdkit_extensions::to_string;
 
 BOOST_TEST_DONT_PRINT_LOG_VALUE(schrodinger::sketcher::ColorScheme)
 
-// Reuse a single widget instance across all tests for better performance
-// Destroy the widget before the base fixture cleans up the database and app.
-struct TestWidgetFixture : QApplicationRequiredFixture {
-    TestWidgetFixture()
-    {
-        s_instance = this;
-    }
-
-    ~TestWidgetFixture()
-    {
-        s_instance = nullptr;
-    }
-
-    static TestSketcherWidget* get()
-    {
-        auto& widget = s_instance->m_widget;
-        if (!widget) {
-            widget = std::make_unique<TestSketcherWidget>();
-        }
-        // Clear state before each test for isolation
-        widget->clear();
-        widget->m_undo_stack->clear();
-        widget->m_sketcher_model->reset();
-        return widget.get();
-    }
-
-  private:
-    inline static TestWidgetFixture* s_instance = nullptr;
-    std::unique_ptr<TestSketcherWidget> m_widget;
-};
-
 BOOST_GLOBAL_FIXTURE(TestWidgetFixture);
+
+BOOST_AUTO_TEST_CASE(test_set_render_options)
+{
+    TestSketcherWidget& sk = *TestWidgetFixture::get();
+
+    RenderOptions options;
+    options.font_size = 24;
+    options.bond_width_scale = 2.0;
+    options.carbon_labels = CarbonLabels::ALL;
+    options.color_scheme = ColorScheme::WHITE_BLACK;
+
+    sk.setRenderOptions(options);
+
+    BOOST_CHECK_EQUAL(sk.m_sketcher_model->getFontSize(), options.font_size);
+    BOOST_CHECK_EQUAL(
+        sk.m_sketcher_model->getBondDisplaySettingsPtr()->m_bond_width, 4.8);
+    BOOST_CHECK(
+        sk.m_sketcher_model->getAtomDisplaySettingsPtr()->m_carbon_labels ==
+        CarbonLabels::ALL);
+    const auto* atom_settings =
+        sk.m_sketcher_model->getAtomDisplaySettingsPtr();
+    BOOST_CHECK(atom_settings->getAtomColor(static_cast<int>(Element::C)) ==
+                atom_settings->getAtomColor(static_cast<int>(Element::N)));
+}
 
 BOOST_AUTO_TEST_CASE(test_copy_all_as_image_from_top_bar)
 {
@@ -100,41 +92,38 @@ BOOST_AUTO_TEST_CASE(test_copy_all_as_image_from_top_bar)
     BOOST_TEST(sk.m_clipboard_image_set);
 }
 
-static void send_key_press(TestSketcherWidget& sk, Qt::Key key,
-                           const QString& text)
+/**
+ * Only handled shortcuts should stop key propagation to parent widgets.
+ */
+BOOST_AUTO_TEST_CASE(test_keyboard_shortcut_acceptance)
 {
-    QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier, text);
-    QCoreApplication::sendEvent(&sk, &event);
-    QCoreApplication::processEvents();
-}
+    TestSketcherWidget& sk = *TestWidgetFixture::get();
+    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
+    for (const auto tool_set : {ToolSet::ATOMISTIC, ToolSet::MONOMERIC}) {
+        sk.m_sketcher_model->setValue(ModelKey::TOOL_SET, tool_set);
+        for (const auto monomer_type :
+             {MonomerToolType::AMINO_ACID, MonomerToolType::NUCLEIC_ACID}) {
+            sk.m_sketcher_model->setValue(ModelKey::MONOMER_TOOL_TYPE,
+                                          monomer_type);
+            QKeyEvent handled(QEvent::KeyPress, Qt::Key_C, Qt::NoModifier, "c");
+            QCoreApplication::sendEvent(&sk, &handled);
+            BOOST_TEST(handled.isAccepted());
 
-static void click_scene_center(TestSketcherWidget& sk)
-{
-    auto* viewport = sk.m_ui->view->viewport();
-    const auto click_pos = viewport->rect().center();
-    const auto global_click_pos = viewport->mapToGlobal(click_pos);
-    QMouseEvent mouse_press(QEvent::MouseButtonPress, click_pos,
-                            global_click_pos, Qt::LeftButton, Qt::LeftButton,
-                            Qt::NoModifier);
-    QCoreApplication::sendEvent(viewport, &mouse_press);
-    QMouseEvent mouse_release(QEvent::MouseButtonRelease, click_pos,
-                              global_click_pos, Qt::LeftButton, Qt::NoButton,
-                              Qt::NoModifier);
-    QCoreApplication::sendEvent(viewport, &mouse_release);
-    QCoreApplication::processEvents();
-}
+            QKeyEvent unhandled(QEvent::KeyPress, Qt::Key_F12, Qt::NoModifier);
+            QCoreApplication::sendEvent(&sk, &unhandled);
+            BOOST_TEST(!unhandled.isAccepted());
 
-static void set_nucleic_acid_tool(TestSketcherWidget& sk, NucleicAcidTool tool)
-{
-    sk.m_sketcher_model->setValues(
-        {{ModelKey::DRAW_TOOL, QVariant::fromValue(DrawTool::MONOMER)},
-         {ModelKey::TOOL_SET, QVariant::fromValue(ToolSet::MONOMERIC)},
-         {ModelKey::MONOMER_TOOL_TYPE,
-          QVariant::fromValue(MonomerToolType::NUCLEIC_ACID)},
-         {ModelKey::NUCLEIC_ACID_TOOL, QVariant::fromValue(tool)},
-         {ModelKey::NUCLEIC_ACID_SYMBOL,
-          QVariant::fromValue(NucleicAcidMutation{tool, ""})}});
-    QCoreApplication::processEvents();
+            QKeyEvent common(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+            QCoreApplication::sendEvent(&sk, &common);
+            BOOST_TEST(common.isAccepted());
+        }
+    }
+
+    SketcherWidget select_only;
+    select_only.activateSelectOnlyMode();
+    QKeyEvent disabled(QEvent::KeyPress, Qt::Key_C, Qt::NoModifier, "c");
+    QCoreApplication::sendEvent(&select_only, &disabled);
+    BOOST_TEST(!disabled.isAccepted());
 }
 
 BOOST_AUTO_TEST_CASE(test_addRDKitMolecule_getRDKitMolecule)
@@ -189,33 +178,17 @@ BOOST_AUTO_TEST_CASE(test_addRDKitReaction_getRDKitReaction)
     BOOST_TEST(sk.m_mol_model->hasReactionArrow());
 }
 
-BOOST_DATA_TEST_CASE(test_addFromString_getString_mol,
-                     boost::unit_test::data::make(MOL_FORMATS), format)
+/**
+ * Make sure that stereochemistry survives a round trip through the widget.
+ * Round trips for each molecule and reaction format are tested in
+ * test_auto_detect_through_sketcher_interface and test_reactions_roundtrip.
+ */
+BOOST_AUTO_TEST_CASE(test_addFromString_getString_stereo)
 {
-    auto mol = to_rdkit("C1=CC=CC=C1");
-    auto text = to_string(*mol, format);
-
     TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.addFromString(text);
-    BOOST_TEST(sk.getString(Format::SMILES) == "C1=CC=CC=C1");
-
-    // test roundtripping stereochemistry
     std::string stereo_smiles = "CC(C)[C@@H](C)[C@H](C)N";
-    sk.m_mol_model->clear();
     sk.addFromString(stereo_smiles);
     BOOST_TEST(sk.getString(Format::SMILES) == stereo_smiles);
-}
-
-BOOST_DATA_TEST_CASE(test_addFromString_getString_reaction,
-                     boost::unit_test::data::make(RXN_FORMATS), format)
-{
-    auto rxn = to_rdkit_reaction("CC(=O)O.OCC>>CC(=O)OCC");
-    auto text = to_string(*rxn, format);
-
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.addFromString(text);
-
-    BOOST_TEST(sk.getString(Format::SMILES) == "CC(=O)O.CCO>>CCOC(C)=O");
 }
 
 /**
@@ -354,109 +327,6 @@ BOOST_AUTO_TEST_CASE(test_cut_copy_paste)
     sk.cut(Format::SMILES);
     BOOST_TEST(sk.getString(Format::SMILES) == "");
     BOOST_TEST(!sk.m_mol_model->hasSelection());
-}
-
-/**
- * Cut/copy of monomeric content driven by the menu actions must round-trip
- * back to monomers on paste, not become atoms.  The convert layer downgrades
- * monomeric mols to atomistic for non-sequence formats, so the action manager
- * has to emit a format that preserves the monomeric structure (currently a
- * lossless pickle, RDMOL_BINARY_BASE64, which also preserves coordinates).
- */
-BOOST_AUTO_TEST_CASE(test_cut_copy_paste_monomeric)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-
-    CutCopyActionManager mgr(nullptr);
-    mgr.setModel(sk.m_sketcher_model);
-    QObject::connect(&mgr, &CutCopyActionManager::cutRequested, &sk,
-                     &TestSketcherWidget::cut);
-    QObject::connect(&mgr, &CutCopyActionManager::copyRequested, &sk,
-                     &TestSketcherWidget::copy);
-
-    // 5 peptide monomers
-    sk.importText("PEPTIDE1{A.C.D.E.F}$$$$V2.0", Format::HELM);
-    BOOST_TEST_REQUIRE(sk.m_mol_model->isMonomeric());
-    BOOST_TEST_REQUIRE(sk.getRDKitMolecule()->getNumAtoms() == 5u);
-
-    // Select 4 of the 5 monomers, leaving one in the scene after cut
-    auto* mol = sk.m_mol_model->getMol();
-    std::unordered_set<const RDKit::Atom*> to_select{
-        mol->getAtomWithIdx(0), mol->getAtomWithIdx(1), mol->getAtomWithIdx(2),
-        mol->getAtomWithIdx(3)};
-    sk.m_mol_model->select(to_select, {}, {}, {}, {}, SelectMode::SELECT);
-    BOOST_TEST_REQUIRE(sk.m_mol_model->getSelectedAtoms().size() == 4u);
-
-    mgr.m_cut_action->trigger();
-    BOOST_TEST(sk.m_mol_model->isMonomeric());
-    BOOST_TEST_REQUIRE(sk.getRDKitMolecule()->getNumAtoms() == 1u);
-
-    // Paste must add the 4 cut monomers back; pre-fix the clipboard held
-    // atomistic V3000 and paste was rejected by the type guard against the
-    // monomeric scene (or, in an empty scene, silently produced atoms).
-    sk.paste();
-    BOOST_TEST(sk.m_mol_model->isMonomeric());
-    BOOST_TEST(sk.getRDKitMolecule()->getNumAtoms() == 5u);
-
-    // Copy All of monomers and paste should double the content as monomers
-    sk.clear();
-    sk.importText("PEPTIDE1{A.C.D}$$$$V2.0", Format::HELM);
-    BOOST_TEST_REQUIRE(sk.getRDKitMolecule()->getNumAtoms() == 3u);
-    mgr.m_copy_action->trigger();
-    sk.paste();
-    BOOST_TEST(sk.m_mol_model->isMonomeric());
-    BOOST_TEST(sk.getRDKitMolecule()->getNumAtoms() == 6u);
-
-    // Copy with a partial selection should also round-trip as monomers
-    sk.clear();
-    sk.importText("PEPTIDE1{A.C.D.E}$$$$V2.0", Format::HELM);
-    BOOST_TEST_REQUIRE(sk.getRDKitMolecule()->getNumAtoms() == 4u);
-    auto* mol2 = sk.m_mol_model->getMol();
-    sk.m_mol_model->select({mol2->getAtomWithIdx(0), mol2->getAtomWithIdx(1)},
-                           {}, {}, {}, {}, SelectMode::SELECT);
-    BOOST_TEST_REQUIRE(sk.m_mol_model->getSelectedAtoms().size() == 2u);
-    mgr.m_copy_action->trigger();
-    sk.paste();
-    BOOST_TEST(sk.m_mol_model->isMonomeric());
-    BOOST_TEST(sk.getRDKitMolecule()->getNumAtoms() == 6u);
-
-    // Cut All (everything selected) clears the scene; paste should restore
-    // the monomers preserving their relative layout (the pickle round-trip
-    // carries the conformer through, so the chain layout engine doesn't
-    // re-spread them on import).
-    sk.clear();
-    sk.importText("PEPTIDE1{A.C.D}$$$$V2.0", Format::HELM);
-    BOOST_TEST_REQUIRE(sk.getRDKitMolecule()->getNumAtoms() == 3u);
-    std::vector<RDGeom::Point3D> original_offsets;
-    {
-        const auto& conf = sk.getRDKitMolecule()->getConformer();
-        const auto& origin = conf.getAtomPos(0);
-        for (unsigned int i = 1; i < 3; ++i) {
-            original_offsets.push_back(conf.getAtomPos(i) - origin);
-        }
-    }
-    sk.m_mol_model->selectAll();
-    mgr.m_cut_action->trigger();
-    BOOST_TEST_REQUIRE(sk.getRDKitMolecule()->getNumAtoms() == 0u);
-    // Other apps see HELM; the pickle stays on the sketcher-private MIME.
-    BOOST_TEST(sk.m_clipboard_text.find("PEPTIDE1") != std::string::npos);
-    BOOST_TEST(!sk.m_clipboard_binary.empty());
-    sk.paste();
-    BOOST_TEST(sk.m_mol_model->isMonomeric());
-    BOOST_TEST_REQUIRE(sk.getRDKitMolecule()->getNumAtoms() == 3u);
-    {
-        const auto& conf = sk.getRDKitMolecule()->getConformer();
-        const auto& origin = conf.getAtomPos(0);
-        for (unsigned int i = 1; i < 3; ++i) {
-            const auto pasted_offset = conf.getAtomPos(i) - origin;
-            const auto& original_offset = original_offsets[i - 1];
-            BOOST_TEST(pasted_offset.x == original_offset.x,
-                       boost::test_tools::tolerance(1e-6));
-            BOOST_TEST(pasted_offset.y == original_offset.y,
-                       boost::test_tools::tolerance(1e-6));
-        }
-    }
 }
 
 /**
@@ -675,412 +545,6 @@ BOOST_AUTO_TEST_CASE(test_toolAtomChainTool)
     for (auto bond : model->getSelectedBonds()) {
         BOOST_TEST(bond->getBondType() == RDKit::Bond::DOUBLE);
     }
-}
-
-/**
- * Verify that an amino acid keyboard shortcut rebuilds the scene tool with the
- * newly selected amino acid.
- */
-BOOST_AUTO_TEST_CASE(test_amino_acid_shortcut_updates_scene_tool)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    sk.m_sketcher_model->setValues(
-        {{ModelKey::DRAW_TOOL, QVariant::fromValue(DrawTool::MONOMER)},
-         {ModelKey::TOOL_SET, QVariant::fromValue(ToolSet::MONOMERIC)},
-         {ModelKey::MONOMER_TOOL_TYPE,
-          QVariant::fromValue(MonomerToolType::AMINO_ACID)},
-         {ModelKey::AMINO_ACID_TOOL, QVariant::fromValue(AminoAcidTool::ALA)},
-         {ModelKey::AMINO_ACID_SYMBOL, QString("A")}});
-
-    sk.show();
-    QCoreApplication::processEvents();
-
-    send_key_press(sk, Qt::Key_C, "c");
-    click_scene_center(sk);
-
-    BOOST_TEST(sk.getString(Format::HELM) == "PEPTIDE1{C}$$$$V2.0");
-}
-
-/**
- * Verify shortcuts update full nucleotide tools, including that P has no
- * effect on an RNA or DNA nucleotide tool.
- */
-BOOST_AUTO_TEST_CASE(test_full_nucleotide_shortcuts_update_scene_tool)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    set_nucleic_acid_tool(sk, NucleicAcidTool::RNA_NUCLEOTIDE);
-    sk.show();
-    QCoreApplication::processEvents();
-
-    sk.clear();
-    send_key_press(sk, Qt::Key_C, "c");
-    click_scene_center(sk);
-    BOOST_TEST(sk.getString(Format::HELM) == "RNA1{R(C)P}$$$$V2.0");
-
-    sk.clear();
-    send_key_press(sk, Qt::Key_D, "d");
-    click_scene_center(sk);
-    BOOST_TEST(sk.getString(Format::HELM) == "RNA1{[dR](A)P}$$$$V2.0");
-
-    sk.clear();
-    send_key_press(sk, Qt::Key_T, "t");
-    click_scene_center(sk);
-    BOOST_TEST(sk.getString(Format::HELM) == "RNA1{[dR](T)P}$$$$V2.0");
-
-    sk.clear();
-    send_key_press(sk, Qt::Key_P, "p");
-    click_scene_center(sk);
-    BOOST_TEST(sk.getString(Format::HELM) == "RNA1{[dR](T)P}$$$$V2.0");
-}
-
-/**
- * Verify base and sugar shortcuts update a custom nucleotide scene tool.
- */
-BOOST_AUTO_TEST_CASE(test_custom_nucleotide_shortcuts_update_scene_tool)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    set_nucleic_acid_tool(sk, NucleicAcidTool::CUSTOM_NUCLEOTIDE);
-    sk.m_sketcher_model->setValue(
-        ModelKey::CUSTOM_NUCLEOTIDE,
-        QVariant::fromValue(
-            std::tuple<QString, QString, QString>{"dR", "T", "P"}));
-    sk.show();
-    QCoreApplication::processEvents();
-
-    sk.clear();
-    send_key_press(sk, Qt::Key_C, "c");
-    click_scene_center(sk);
-    BOOST_TEST(sk.getString(Format::HELM) == "RNA1{[dR](C)P}$$$$V2.0");
-
-    sk.clear();
-    send_key_press(sk, Qt::Key_R, "r");
-    click_scene_center(sk);
-    BOOST_TEST(sk.getString(Format::HELM) == "RNA1{R(C)P}$$$$V2.0");
-}
-
-/**
- * Verify shortcuts switch between individual nucleic acid monomer tools.
- */
-BOOST_AUTO_TEST_CASE(test_nucleic_acid_monomer_shortcuts_update_scene_tool)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    set_nucleic_acid_tool(sk, NucleicAcidTool::N);
-    sk.show();
-    QCoreApplication::processEvents();
-
-    sk.clear();
-    send_key_press(sk, Qt::Key_A, "a");
-    click_scene_center(sk);
-    BOOST_TEST(sk.getString(Format::HELM) == "RNA1{A}$$$$V2.0");
-
-    sk.clear();
-    send_key_press(sk, Qt::Key_R, "r");
-    click_scene_center(sk);
-    BOOST_TEST(sk.getString(Format::HELM) == "RNA1{R}$$$$V2.0");
-
-    sk.clear();
-    send_key_press(sk, Qt::Key_P, "p");
-    click_scene_center(sk);
-    BOOST_TEST(sk.getString(Format::HELM) == "RNA1{P}$$$$V2.0");
-}
-
-static void check_all_monomers_have_res_name(const RDKit::ROMol& mol,
-                                             std::string_view res_name)
-{
-    for (unsigned int i = 0; i < mol.getNumAtoms(); ++i) {
-        BOOST_TEST(get_monomer_res_name(mol.getAtomWithIdx(i)) == res_name);
-    }
-}
-
-static void check_nucleic_acid_base_mutation(const RDKit::ROMol& mol,
-                                             std::string_view base_res_name)
-{
-    int base_count = 0;
-    int sugar_count = 0;
-    int phosphate_count = 0;
-    for (unsigned int i = 0; i < mol.getNumAtoms(); ++i) {
-        auto* atom = mol.getAtomWithIdx(i);
-        auto type = get_monomer_type(atom);
-        if (type == MonomerType::NA_BASE) {
-            BOOST_TEST(get_monomer_res_name(atom) == base_res_name);
-            ++base_count;
-        } else if (type == MonomerType::NA_SUGAR) {
-            BOOST_TEST(get_monomer_res_name(atom) == "R");
-            ++sugar_count;
-        } else if (type == MonomerType::NA_PHOSPHATE) {
-            BOOST_TEST(get_monomer_res_name(atom) == "P");
-            ++phosphate_count;
-        } else {
-            BOOST_FAIL("Monomer had its type unexpectedly changed");
-        }
-    }
-    // R(X)P.R(X)P = 2 bases, 2 sugars, 2 phosphates
-    BOOST_TEST(base_count == 2);
-    BOOST_TEST(sugar_count == 2);
-    BOOST_TEST(phosphate_count == 2);
-}
-
-/**
- * Verify that pinging AMINO_ACID_SYMBOL with a selection mutates the selected
- * peptide monomers.
- */
-BOOST_AUTO_TEST_CASE(test_pingMutateMonomersPeptide)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    sk.addFromString("PEPTIDE1{A.G.L}$$$$V2.0");
-    auto model = sk.m_mol_model;
-
-    // select all monomers
-    model->selectAll();
-    BOOST_TEST(sk.m_sketcher_model->hasActiveSelection());
-
-    // ping AMINO_ACID_SYMBOL with "C" to mutate all selected peptides
-    sk.m_sketcher_model->pingValue(ModelKey::AMINO_ACID_SYMBOL,
-                                   QVariant::fromValue(QString("C")));
-
-    // verify all monomers are now "C" (cysteine)
-    const auto* mol = model->getMol();
-    check_all_monomers_have_res_name(*mol, "C");
-}
-
-/**
- * Verify that an amino acid keyboard shortcut with a selection mutates the
- * selected peptide monomers. Tested with both the amino acid tools active on
- * the side bar and the nucleic acid tools active, since the keyboard shortcuts
- * should follow the selection.
- */
-BOOST_DATA_TEST_CASE(test_shortcutMutateMonomersPeptide,
-                     boost::unit_test::data::make({false, true}), set_na_tool)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    if (set_na_tool) {
-        set_nucleic_acid_tool(sk, NucleicAcidTool::N);
-    }
-    sk.addFromString("PEPTIDE1{A.G.L}$$$$V2.0");
-    auto model = sk.m_mol_model;
-
-    model->selectAll();
-    BOOST_TEST(sk.m_sketcher_model->hasActiveSelection());
-
-    send_key_press(sk, Qt::Key_C, "c");
-
-    check_all_monomers_have_res_name(*model->getMol(), "C");
-}
-
-/**
- * Verify that pinging NUCLEIC_ACID_TOOL with a base tool only mutates bases,
- * leaving sugars and phosphates unchanged.
- */
-BOOST_AUTO_TEST_CASE(test_pingMutateMonomersNucleicAcidBase)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    sk.addFromString("RNA1{R(A)P.R(G)P}$$$$V2.0");
-    auto model = sk.m_mol_model;
-
-    model->selectAll();
-    BOOST_TEST(sk.m_sketcher_model->hasActiveSelection());
-
-    // Ping NUCLEIC_ACID_SYMBOL with a NucleicAcidMutation carrying both the
-    // tool (target slot type) and the symbol — only bases should change.
-    sk.m_sketcher_model->pingValue(
-        ModelKey::NUCLEIC_ACID_SYMBOL,
-        NucleicAcidMutation{NucleicAcidTool::U, "U"});
-
-    check_nucleic_acid_base_mutation(*model->getMol(), "U");
-}
-
-/**
- * Verify that a nucleic acid keyboard shortcut with a selection only mutates
- * bases, leaving sugars and phosphates unchanged. Tested with both the nucleic
- * acid tools active on the side bar and the amino acid tools active, since the
- * keyboard shortcuts should follow the selection.
- */
-BOOST_DATA_TEST_CASE(test_shortcutMutateMonomersNucleicAcidBase,
-                     boost::unit_test::data::make({true, false}), set_na_tool)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    if (set_na_tool) {
-        set_nucleic_acid_tool(sk, NucleicAcidTool::N);
-    }
-    sk.addFromString("RNA1{R(A)P.R(G)P}$$$$V2.0");
-    auto model = sk.m_mol_model;
-
-    model->selectAll();
-    BOOST_TEST(sk.m_sketcher_model->hasActiveSelection());
-
-    send_key_press(sk, Qt::Key_U, "u");
-
-    check_nucleic_acid_base_mutation(*model->getMol(), "U");
-}
-
-/**
- * Verify that pinging NUCLEIC_ACID_SYMBOL with a custom analog symbol
- * (registered in the monomer database with NATURAL_ANALOG = "A") mutates
- * the selected base monomers to that analog. This exercises the end-to-end
- * popup-analog-selection pipeline at the model level.
- */
-BOOST_AUTO_TEST_CASE(test_pingMutateMonomersNucleicAcidAnalog)
-{
-    constexpr std::string_view custom_monomer_json =
-        ("[{"
-         "\"symbol\": \"ModA\","
-         "\"polymer_type\": \"RNA\","
-         "\"natural_analog\": \"A\","
-         "\"smiles\": \"NNNN\","
-         "\"core_smiles\": \"NNNN\","
-         "\"name\": \"Modified Adenine\","
-         "\"monomer_type\": \"Backbone\","
-         "\"author\": \"test\","
-         "\"pdbcode\": \"MODA\""
-         "}]");
-    auto& monomer_db =
-        schrodinger::rdkit_extensions::MonomerDatabase::instance();
-    monomer_db.loadMonomersFromJson(std::string(custom_monomer_json));
-
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    sk.addFromString("RNA1{R(A)P.R(G)P}$$$$V2.0");
-    auto model = sk.m_mol_model;
-
-    model->selectAll();
-    BOOST_TEST(sk.m_sketcher_model->hasActiveSelection());
-
-    // Ping with tool=A (the natural analog) and symbol="ModA" — only the
-    // bases should change to "ModA".
-    sk.m_sketcher_model->pingValue(
-        ModelKey::NUCLEIC_ACID_SYMBOL,
-        NucleicAcidMutation{NucleicAcidTool::A, "ModA"});
-
-    const auto* mol = model->getMol();
-    int base_count = 0;
-    for (unsigned int i = 0; i < mol->getNumAtoms(); ++i) {
-        auto* atom = mol->getAtomWithIdx(i);
-        if (get_monomer_type(atom) == MonomerType::NA_BASE) {
-            BOOST_TEST(get_monomer_res_name(atom) == "ModA");
-            ++base_count;
-        }
-    }
-    BOOST_TEST(base_count == 2);
-
-    monomer_db.resetMonomerDefinitions();
-}
-
-static const RDKit::Atom* find_atom_by_res_name(const RDKit::ROMol& mol,
-                                                std::string_view res_name)
-{
-    for (unsigned int i = 0; i < mol.getNumAtoms(); ++i) {
-        const auto* atom = mol.getAtomWithIdx(i);
-        if (get_monomer_res_name(atom) == res_name) {
-            return atom;
-        }
-    }
-    return nullptr;
-}
-
-/**
- * `mutateMonomerRequested` from the menu must reach `mutateMonomers`
- * with the right MonomerType — else the type filter silently no-ops.
- * AA path covered here; NA paths in the next two cases.
- */
-BOOST_AUTO_TEST_CASE(test_mutateMonomerRequested_signal_mutates_peptide)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    sk.addFromString("PEPTIDE1{A}$$$$V2.0");
-
-    const auto* mol = sk.m_mol_model->getMol();
-    BOOST_REQUIRE(mol->getNumAtoms() == 1u);
-    const auto* a_atom = mol->getAtomWithIdx(0);
-    BOOST_REQUIRE(get_monomer_res_name(a_atom) == "A");
-
-    emit sk.m_monomer_context_menu->mutateMonomerRequested({{{a_atom}, "C"}},
-                                                           QString());
-
-    const auto* mol_after = sk.m_mol_model->getMol();
-    BOOST_TEST(get_monomer_res_name(mol_after->getAtomWithIdx(0)) == "C");
-}
-
-/**
- * NA base mutation — regression guard against the handler hard-coding
- * MonomerType::PEPTIDE.
- */
-BOOST_AUTO_TEST_CASE(test_mutateMonomerRequested_signal_mutates_na_base)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    sk.addFromString("RNA1{R(A)P}$$$$V2.0");
-
-    const auto* mol = sk.m_mol_model->getMol();
-    const auto* base_atom = find_atom_by_res_name(*mol, "A");
-    BOOST_REQUIRE(base_atom != nullptr);
-    BOOST_REQUIRE(get_monomer_type(base_atom) == MonomerType::NA_BASE);
-
-    emit sk.m_monomer_context_menu->mutateMonomerRequested({{{base_atom}, "T"}},
-                                                           QString());
-
-    const auto* mol_after = sk.m_mol_model->getMol();
-    // Base must now be T; sugar and phosphate untouched.
-    BOOST_TEST(find_atom_by_res_name(*mol_after, "T") != nullptr);
-    BOOST_TEST(find_atom_by_res_name(*mol_after, "A") == nullptr);
-    BOOST_TEST(find_atom_by_res_name(*mol_after, "R") != nullptr);
-    BOOST_TEST(find_atom_by_res_name(*mol_after, "P") != nullptr);
-}
-
-/**
- * NA sugar R→dR mutation — third branch of the dispatch matrix.
- */
-BOOST_AUTO_TEST_CASE(test_mutateMonomerRequested_signal_mutates_na_sugar)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    sk.addFromString("RNA1{R(A)P}$$$$V2.0");
-
-    const auto* mol = sk.m_mol_model->getMol();
-    const auto* sugar_atom = find_atom_by_res_name(*mol, "R");
-    BOOST_REQUIRE(sugar_atom != nullptr);
-    BOOST_REQUIRE(get_monomer_type(sugar_atom) == MonomerType::NA_SUGAR);
-
-    emit sk.m_monomer_context_menu->mutateMonomerRequested(
-        {{{sugar_atom}, "dR"}}, "Change R to dR");
-
-    const auto* mol_after = sk.m_mol_model->getMol();
-    BOOST_TEST(find_atom_by_res_name(*mol_after, "dR") != nullptr);
-    BOOST_TEST(find_atom_by_res_name(*mol_after, "R") == nullptr);
-    BOOST_TEST(find_atom_by_res_name(*mol_after, "A") != nullptr);
-    BOOST_TEST(find_atom_by_res_name(*mol_after, "P") != nullptr);
-}
-
-/**
- * Selecting two monomers and the bond between them (e.g. R + A + R-A bond
- * in R(A)P) must route to the monomer menu, not the atomistic selection
- * menu. Regression for the atoms+bonds short-circuit bug.
- */
-BOOST_AUTO_TEST_CASE(test_chooseContextMenu_monomer_atoms_with_bond)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    sk.addFromString("RNA1{R(A)P}$$$$V2.0");
-
-    const auto* mol = sk.m_mol_model->getMol();
-    const auto* r_atom = find_atom_by_res_name(*mol, "R");
-    const auto* a_atom = find_atom_by_res_name(*mol, "A");
-    BOOST_REQUIRE(r_atom != nullptr);
-    BOOST_REQUIRE(a_atom != nullptr);
-    const auto* r_a_bond =
-        mol->getBondBetweenAtoms(r_atom->getIdx(), a_atom->getIdx());
-    BOOST_REQUIRE(r_a_bond != nullptr);
-
-    auto* menu = sk.chooseContextMenu({r_atom, a_atom}, {r_a_bond}, {}, {}, {},
-                                      /*only_attachment_points=*/false);
-    BOOST_TEST(menu == sk.m_monomer_context_menu);
 }
 
 /**
@@ -1505,67 +969,6 @@ BOOST_AUTO_TEST_CASE(test_zoom_preserved_when_modifying_structure)
                "SKETCH-2666: model edit must not reset the user's zoom");
 }
 
-/**
- * Make sure that SketcherWidget::addTextToMolModel properly prevents the user
- * from adding atomistic or monomeric models when appropriate.
- */
-BOOST_AUTO_TEST_CASE(test_addTextToMolModel)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    const std::string MONOMERIC_STRING = "PEPTIDE1{D.E.F.G}$$$$V2.0";
-    const std::string ATOMISTIC_STRING = "CCC";
-
-    sk.setInterfaceType(InterfaceType::ATOMISTIC);
-    BOOST_CHECK_THROW(sk.addTextToMolModel(MONOMERIC_STRING), std::exception);
-    BOOST_CHECK_NO_THROW(sk.addTextToMolModel(ATOMISTIC_STRING));
-    sk.clear();
-
-    sk.setInterfaceType(InterfaceType::MONOMERIC);
-    BOOST_CHECK_THROW(sk.addTextToMolModel(ATOMISTIC_STRING), std::exception);
-    BOOST_CHECK_NO_THROW(sk.addTextToMolModel(MONOMERIC_STRING));
-    sk.clear();
-
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-    BOOST_CHECK_NO_THROW(sk.addTextToMolModel(ATOMISTIC_STRING));
-    BOOST_CHECK_NO_THROW(sk.addTextToMolModel(ATOMISTIC_STRING));
-    // we can't add monomers if there are already atoms
-    BOOST_CHECK_THROW(sk.addTextToMolModel(MONOMERIC_STRING), std::exception);
-    sk.clear();
-
-    BOOST_CHECK_NO_THROW(sk.addTextToMolModel(MONOMERIC_STRING));
-    BOOST_CHECK_NO_THROW(sk.addTextToMolModel(MONOMERIC_STRING));
-    // we can't add atoms if there are already monomers
-    BOOST_CHECK_THROW(sk.addTextToMolModel(ATOMISTIC_STRING), std::exception);
-}
-
-/**
- * Make sure that we can read in monomeric models that contain additional data
- * in S-groups.
- */
-BOOST_AUTO_TEST_CASE(test_addTextToMolModel_monomeric_s_sroups)
-{
-    TestSketcherWidget& sk = *TestWidgetFixture::get();
-    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
-
-    // extended annotations are dropped when loading HELM
-    const std::string HELM_WITH_EXTENDED_ANNOTATION =
-        R"(RNA1{R(A)P.R(C)P.R(G)}$$${"my chain":"my annotation"}$V2.0)";
-    BOOST_CHECK_NO_THROW(sk.addTextToMolModel(HELM_WITH_EXTENDED_ANNOTATION));
-    BOOST_TEST(sk.getRDKitMolecule()->getNumAtoms() == 8);
-    sk.clear();
-
-    // basic annotations create a COP S-group
-    const std::string HELM_WITH_ANNOTATION =
-        R"(PEPTIDE1{A.C.D.D.E}"HC"|PEPTIDE2{G.C.S.S.S.P.K.K.V.K}"LC"$$$$V2.0)";
-    BOOST_CHECK_NO_THROW(sk.addTextToMolModel(HELM_WITH_ANNOTATION));
-    BOOST_TEST(sk.getRDKitMolecule()->getNumAtoms() == 15);
-    sk.clear();
-
-    // FASTA strings also create a COP S-group
-    const std::string FASTA = ">foo\nAAA";
-    BOOST_CHECK_NO_THROW(sk.addTextToMolModel(FASTA));
-    BOOST_TEST(sk.getRDKitMolecule()->getNumAtoms() == 3);
-}
 /**
  * Test copying partial reactions with and without non-molecular objects
  * selected. This validates that SKETCH-2632 allows copying partial selections

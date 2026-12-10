@@ -78,6 +78,22 @@ SketcherSideBar::SketcherSideBar(QWidget* parent) : SketcherView(parent)
 
 SketcherSideBar::~SketcherSideBar() = default;
 
+void SketcherSideBar::setInterfaceToggleVisible(const bool visible)
+{
+    ui->atomistic_or_monomeric_widget->setVisible(visible);
+}
+
+int SketcherSideBar::getInterfaceToggleHeight() const
+{
+    ui->atomistic_or_monomeric_widget->ensurePolished();
+    return ui->atomistic_or_monomeric_widget->sizeHint().height();
+}
+
+void SketcherSideBar::setLoadMonomerDatabaseVisible(const bool visible)
+{
+    ui->monomeric_wdg->setLoadMonomerDatabaseVisible(visible);
+}
+
 void SketcherSideBar::setModel(SketcherModel* model)
 {
     SketcherView::setModel(model);
@@ -148,10 +164,6 @@ void SketcherSideBar::updateCheckState()
         DrawTool::ATOM, DrawTool::BOND,        DrawTool::CHARGE,
         DrawTool::RING, DrawTool::ENUMERATION, DrawTool::EXPLICIT_H,
     };
-    static const std::unordered_set<DrawTool> MONOMERIC_TOOLS = {
-        DrawTool::MONOMER,
-        // TODO: add monomeric connector tool in SKETCH-2483
-    };
     QWidget* page;
     std::optional<DrawTool> new_draw_tool = std::nullopt;
     auto model = getModel();
@@ -160,14 +172,16 @@ void SketcherSideBar::updateCheckState()
     if (tool_set == ToolSet::ATOMISTIC) {
         page = ui->atomistic_page;
         // if there's a monomeric tool selected, switch to an atomistic tool
-        if (MONOMERIC_TOOLS.contains(cur_draw_tool)) {
+        if (is_monomeric_draw_tool(cur_draw_tool)) {
             new_draw_tool = m_previous_atomistic_draw_tool;
         }
     } else {
         page = ui->monomeric_page;
-        // if there's an atomistic tool selected, switch to a monomeric tool
+        // if there's an atomistic tool selected, switch back to the monomeric
+        // tool that was last used on the current page
         if (ATOMISTIC_TOOLS.contains(cur_draw_tool)) {
-            new_draw_tool = DrawTool::MONOMER;
+            new_draw_tool =
+                model->getDrawToolToRestore(model->getMonomerToolType());
         }
     }
     ui->atomistic_or_monomeric_stack->setCurrentWidget(page);

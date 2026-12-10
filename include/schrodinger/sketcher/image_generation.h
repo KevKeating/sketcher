@@ -73,12 +73,25 @@ struct RenderOptions {
     // bonds.
     qreal bond_width_scale = 1.0;
 
+    // Lay peptide backbones out as horizontal chains, regardless of any
+    // non-backbone connections. The same flag is made available to the
+    // renderer so those connections can be drawn appropriately for a linear
+    // peptide layout.
+    bool render_peptides_linearly = false;
+
     // User annotations and colorings based on atom and bond indices.
     // Bonds between haloed atoms will not be haloed unless separately
     // specified. Bonds lines between atoms will have split color based
     // on the line color of connected atoms, unless bond line coloring is
     // separately specified.
+    // rdatom_index_to_label replaces each specified atom's label (e.g. the
+    // element symbol, hydrogens, and charge) with the given text.
     QHash<int, std::string> rdatom_index_to_label;
+    // rdatom_index_to_annotation leaves each specified atom's label intact and
+    // instead draws the given text as a small, additional label (e.g. a pKa
+    // value) next to the atom, placed so that it doesn't overlap the atom's
+    // label or bonds.
+    QHash<int, std::string> rdatom_index_to_annotation;
     QHash<int, QColor> rdatom_index_to_halo_color;
     QHash<int, QColor> rdbond_index_to_halo_color;
     QHash<int, QColor> rdatom_index_to_line_color;

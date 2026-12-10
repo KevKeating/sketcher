@@ -1,4 +1,5 @@
 #include "schrodinger/sketcher/molviewer/scene.h"
+#include "schrodinger/rdkit_extensions/monomer_database.h"
 
 #include <functional>
 #include <unordered_set>
@@ -23,6 +24,7 @@
 #include "schrodinger/rdkit_extensions/helm/monomer_coordgen.h"
 
 #include "schrodinger/sketcher/dialog/file_import_export.h"
+#include "schrodinger/sketcher/dialog/message_box_dialog.h"
 #include "schrodinger/sketcher/model/non_molecular_object.h"
 #include "schrodinger/sketcher/model/sketcher_model.h"
 #include "schrodinger/sketcher/molviewer/abstract_atom_or_monomer_item.h"
@@ -161,13 +163,18 @@ void Scene::updateItems(const WhatChangedType what_changed)
         auto bond_display_settings_ptr =
             m_sketcher_model->getBondDisplaySettingsPtr();
 
+        // This setting matches the generated coordinates when rendering through
+        // image_generation. If exposed in the GUI, connector routing must use
+        // the actual coordinate layout rather than just the requested setting.
         std::tie(all_items, m_atom_to_atom_item, m_bond_to_bond_item,
                  m_bond_to_secondary_connection_item,
                  m_s_group_to_s_group_item) =
             create_graphics_items_for_mol(
                 mol, m_fonts, *atom_display_settings_ptr,
                 *bond_display_settings_ptr,
-                m_sketcher_model->hasDarkColorScheme());
+                m_sketcher_model->hasDarkColorScheme(),
+                /* draw_attachment_points = */ true,
+                m_sketcher_model->renderPeptidesLinearly());
 
         for (auto* item : all_items) {
             addItem(item);
@@ -650,6 +657,9 @@ void Scene::onModelValuesChanged(const std::unordered_set<ModelKey>& keys)
             case ModelKey::RNA_NUCLEOBASE:
             case ModelKey::DNA_NUCLEOBASE:
             case ModelKey::CUSTOM_NUCLEOTIDE:
+            case ModelKey::CUSTOM_MONOMER:
+            case ModelKey::AMINO_ACID_DB_MONOMER:
+            case ModelKey::NUCLEIC_ACID_DB_MONOMER:
             case ModelKey::MONOMERIC_CONNECTION_TOOL:
                 updateSceneTool();
                 break;
@@ -739,6 +749,7 @@ std::shared_ptr<AbstractSceneTool> Scene::getNewSceneTool()
         return std::make_shared<ExplicitHsSceneTool>(m_fonts, this,
                                                      m_mol_model);
     } else if (draw_tool == DrawTool::MONOMER) {
+        bool is_smiles = false;
         auto monomer_tool_type = m_sketcher_model->getMonomerToolType();
         if (monomer_tool_type == MonomerToolType::AMINO_ACID) {
             auto analog =
@@ -754,7 +765,7 @@ std::shared_ptr<AbstractSceneTool> Scene::getNewSceneTool()
                 res_name, rdkit_extensions::ChainType::PEPTIDE, m_fonts,
                 *m_sketcher_model->getAtomDisplaySettingsPtr(),
                 *m_sketcher_model->getBondDisplaySettingsPtr(), this,
-                m_mol_model);
+                m_mol_model, is_smiles);
         } else {
             auto tool = m_sketcher_model->getNucleicAcidTool();
             if (NUCLEIC_ACID_TOOL_TO_RES_NAME.contains(tool)) {
@@ -771,7 +782,7 @@ std::shared_ptr<AbstractSceneTool> Scene::getNewSceneTool()
                     res_name, rdkit_extensions::ChainType::RNA, m_fonts,
                     *m_sketcher_model->getAtomDisplaySettingsPtr(),
                     *m_sketcher_model->getBondDisplaySettingsPtr(), this,
-                    m_mol_model);
+                    m_mol_model, is_smiles);
             } else {
                 // the tool is for a full nucleotide
                 auto [sugar, base, phos] = *m_sketcher_model->getNucleotide();
@@ -795,6 +806,23 @@ std::shared_ptr<AbstractSceneTool> Scene::getNewSceneTool()
                 *m_sketcher_model->getBondDisplaySettingsPtr(), this,
                 m_mol_model);
         }
+    } else if (draw_tool == DrawTool::MONOMER_DB_MONOMER) {
+        auto monomer = m_sketcher_model->getMonomerDbMonomer();
+        if (!monomer.symbol.empty()) {
+            return std::make_shared<DrawMonomerSceneTool>(
+                monomer.symbol, monomer.chain_type, m_fonts,
+                *m_sketcher_model->getAtomDisplaySettingsPtr(),
+                *m_sketcher_model->getBondDisplaySettingsPtr(), this,
+                m_mol_model, /*is_smiles_monomer=*/false);
+        }
+    } else if (draw_tool == DrawTool::CUSTOM_MONOMER) {
+        auto [smiles, monomer_type] = m_sketcher_model->getCustomMonomer();
+        auto is_smiles = true;
+        return std::make_shared<DrawMonomerSceneTool>(
+            smiles.toStdString(), monomer_type, m_fonts,
+            *m_sketcher_model->getAtomDisplaySettingsPtr(),
+            *m_sketcher_model->getBondDisplaySettingsPtr(), this, m_mol_model,
+            is_smiles);
     }
     // tool not yet implemented
     return std::make_shared<NullSceneTool>();
@@ -885,10 +913,14 @@ void Scene::dropEvent(QGraphicsSceneDragDropEvent* event)
     auto mime_data = event->mimeData();
     for (auto url : mime_data->urls()) {
         if (url.isLocalFile()) { // File drop event
-            auto file_path = url.toLocalFile().toStdString();
-            auto contents = get_file_text(file_path);
-            auto format = rdkit_extensions::get_file_format(file_path);
-            emit importTextRequested(contents, format);
+            try {
+                auto file_path = url.toLocalFile().toStdString();
+                auto contents = get_file_text(file_path);
+                auto format = rdkit_extensions::get_file_format(file_path);
+                emit importTextRequested(contents, format);
+            } catch (const std::exception& exc) {
+                show_error_dialog("File Error", exc.what(), window());
+            }
         }
     }
     event->acceptProposedAction();
@@ -919,35 +951,19 @@ void Scene::updateMonomerLabelSizeOnModel()
     if (!m_mol_model->isMonomeric()) {
         return;
     }
-    // split into "first-time sizing" vs "resize". First-time must
-    // skip resize_monomers' displacement, else every new monomer's default-vs-
-    // actual size gap pushes existing monomers outward on every add.
-    std::unordered_map<int, RDGeom::Point3D> initial_sizes;
-    std::unordered_map<int, RDGeom::Point3D> resize_sizes;
+    // resizeMonomers uses the default bead size when an atom has no previous
+    // measurement, allowing long labels to expand the layout on first render.
+    std::unordered_map<int, RDGeom::Point3D> monomer_sizes;
     for (auto atom : m_mol_model->getMol()->atoms()) {
         if (!is_atom_monomeric(atom)) {
             continue;
         }
-        // create a temporary graphics item to figure out the label size
-        auto* item = get_monomer_graphics_item(
+        monomer_sizes[atom->getIdx()] = get_monomer_graphics_item_size(
             atom, m_fonts, *m_sketcher_model->getAtomDisplaySettingsPtr(),
             *m_sketcher_model->getBondDisplaySettingsPtr());
-        const auto bounding_rect = item->boundingRect();
-        RDGeom::Point3D size(bounding_rect.width() / VIEW_SCALE,
-                             bounding_rect.height() / VIEW_SCALE, 0);
-        delete item;
-
-        if (atom->hasProp(rdkit_extensions::MONOMER_ITEM_SIZE)) {
-            resize_sizes[atom->getIdx()] = size;
-        } else {
-            initial_sizes[atom->getIdx()] = size;
-        }
     }
-    if (!initial_sizes.empty()) {
-        m_mol_model->storeInitialMonomerSizes(initial_sizes);
-    }
-    if (!resize_sizes.empty()) {
-        m_mol_model->resizeMonomers(resize_sizes);
+    if (!monomer_sizes.empty()) {
+        m_mol_model->resizeMonomers(monomer_sizes);
     }
 }
 

@@ -1,5 +1,7 @@
 #include "schrodinger/sketcher/rdkit/coord_utils.h"
 #include "schrodinger/rdkit_extensions/coord_utils.h"
+#include "schrodinger/rdkit_extensions/helm.h"
+#include "schrodinger/rdkit_extensions/helm/monomer_coordgen.h"
 
 #include <algorithm>
 
@@ -39,9 +41,8 @@ bool coordinates_are_all_zero(const RDKit::Conformer& conf)
 
 } // namespace
 
-void update_2d_coordinates(RDKit::ROMol& mol)
+bool update_2d_coordinates(RDKit::ROMol& mol)
 {
-
     ::RDKit::Conformer* conf_to_keep_3d = nullptr;
     auto conf_3d = std::find_if(mol.beginConformers(), mol.endConformers(),
                                 std::mem_fn(&RDKit::Conformer::is3D));
@@ -52,7 +53,9 @@ void update_2d_coordinates(RDKit::ROMol& mol)
 
     auto conf_2d = std::find_if_not(mol.beginConformers(), mol.endConformers(),
                                     std::mem_fn(&RDKit::Conformer::is3D));
-    if (conf_2d == mol.endConformers() || coordinates_are_all_zero(**conf_2d)) {
+    bool generate_coords =
+        conf_2d == mol.endConformers() || coordinates_are_all_zero(**conf_2d);
+    if (generate_coords) {
         // remove all (3d) conformers and generate new 2d coordinates
         mol.clearConformers();
         rdkit_extensions::compute2DCoords(mol);
@@ -67,6 +70,7 @@ void update_2d_coordinates(RDKit::ROMol& mol)
     if (conf_to_keep_3d != nullptr) {
         mol.addConformer(conf_to_keep_3d, true);
     }
+    return generate_coords;
 }
 
 double get_most_common_bond_length(const RDKit::ROMol& mol)
@@ -96,6 +100,15 @@ double get_most_common_bond_length(const RDKit::ROMol& mol)
 
 void rescale_bond_length_if_needed(RDKit::ROMol& mol)
 {
+    if (rdkit_extensions::isMonomeric(mol) &&
+        std::any_of(
+            mol.atoms().begin(), mol.atoms().end(), [](const auto* atom) {
+                return atom->hasProp(rdkit_extensions::MONOMER_ITEM_SIZE);
+            })) {
+        // Measured bead sizes mean label spacing has already been applied.
+        // Normalizing would undo that spacing and move positioned fragments.
+        return;
+    }
     auto cur_bond_length = get_most_common_bond_length(mol);
     if (cur_bond_length < BOND_LENGTH_EPSILON) {
         // If cur_bond_length is -1, then there's no conformer or no bonds in

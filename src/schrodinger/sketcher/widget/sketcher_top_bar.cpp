@@ -3,7 +3,6 @@
 #include <QButtonGroup>
 #include <QDesktopServices>
 #include <QFileDialog>
-#include <QFileInfo>
 #include <QRegularExpression>
 #include <QToolButton>
 #include <QWidget>
@@ -11,7 +10,6 @@
 #include "schrodinger/rdkit_extensions/convert.h"
 #include "schrodinger/rdkit_extensions/file_format.h"
 #include "schrodinger/rdkit_extensions/file_stream.h"
-#include "schrodinger/rdkit_extensions/monomer_database.h"
 #include "schrodinger/sketcher/dialog/message_box_dialog.h"
 #include "schrodinger/sketcher/dialog/file_import_export.h"
 #include "schrodinger/sketcher/dialog/paste_in_text_dialog.h"
@@ -163,6 +161,11 @@ void SketcherTopBar::setModel(SketcherModel* model)
             &SketcherTopBar::updateWidgetsEnabled);
 }
 
+void SketcherTopBar::setLoadMonomerDatabaseVisible(const bool visible)
+{
+    m_import_menu->m_load_monomer_database_act->setVisible(visible);
+}
+
 void SketcherTopBar::updateWidgetsEnabled()
 {
     auto model = getModel();
@@ -253,45 +256,13 @@ void SketcherTopBar::onImportFromFileClicked()
         }
     };
 
-    QStringList filters;
-    filters.append("All supported formats (*.*)");
-    for (const auto& [_, label, extensions] : get_import_formats()) {
-        filters.append(get_filter_name(label, extensions));
-    }
-    auto name_filter = filters.join(";;");
-
-    QFileDialog::getOpenFileContent(name_filter, file_open_completed, this);
+    QFileDialog::getOpenFileContent(get_import_name_filter(),
+                                    file_open_completed, this);
 }
 
 void SketcherTopBar::onLoadMonomerDatabaseClicked()
 {
-    auto file_open_completed = [this](const QString& file_path,
-                                      const QByteArray& content) {
-        if (file_path.isEmpty()) {
-            return;
-        }
-        try {
-            auto& db = rdkit_extensions::MonomerDatabase::instance();
-            auto result = db.loadMonomersFromJson(content.toStdString());
-            if (!result.second.empty()) {
-                QStringList failures;
-                for (const auto& failure : result.second) {
-                    failures.append(QString::fromStdString(failure));
-                }
-                show_error_dialog("Monomer Database Error", failures.join("\n"),
-                                  this);
-            } else {
-                show_information_dialog("Monomer Database",
-                                        QFileInfo(file_path).fileName() +
-                                            " read successfully.",
-                                        this);
-            }
-        } catch (const std::exception& exc) {
-            show_error_dialog("Monomer Database Error", exc.what(), this);
-        }
-    };
-    QFileDialog::getOpenFileContent("JSON files (*.json)", file_open_completed,
-                                    this);
+    load_monomer_database_from_file(this);
 }
 
 void SketcherTopBar::onPasteInTextClicked()

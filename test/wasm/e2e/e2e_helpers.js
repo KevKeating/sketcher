@@ -1,12 +1,22 @@
 import { expect } from '@playwright/test';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
 /**
  * Navigate to the sketcher page and wait for the WASM module to be fully
  * loaded and the canvas to be visible.
  */
 export async function waitForSketcherReady(page) {
+  // Window activation must not change the hovered atom/bond for a shortcut.
+  await page.addInitScript(() => {
+    document.addEventListener('pointermove', ({ clientX, clientY }) => {
+      window.__sketcherPlaywrightPointer = { x: clientX, y: clientY };
+    });
+  });
   await page.goto('/wasm_shell.html');
-  await page.waitForFunction(() => typeof window.Module !== 'undefined', {
+  await page.waitForFunction(() => typeof window.Module !== 'undefined', undefined, {
     timeout: 20000,
   });
   // Wait for the canvas inside the shadow DOM to be attached and visible
@@ -15,10 +25,32 @@ export async function waitForSketcherReady(page) {
 }
 
 /**
- * Focus the shadow DOM canvas so keyboard events reach Qt.
+ * Activate a Qt window through its inert top edge, preserving the pointer.
+ * Browser focus alone does not reactivate a Qt 6.7 window after popup closure.
+ */
+export async function activateQtWindow(page, qtWindow) {
+  const pointer = await page.evaluate(() => window.__sketcherPlaywrightPointer);
+  const bounds = await qtWindow.boundingBox();
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + 5);
+  if (pointer) await page.mouse.move(pointer.x, pointer.y);
+}
+
+/** Focus the browser element Qt uses to receive keyboard input. */
+export async function focusQtWindow(page, qtWindow) {
+  const input = qtWindow.locator('input.qt-window-input-element');
+  await ((await input.count()) ? input : qtWindow.locator('canvas')).focus();
+}
+
+/**
+ * Focus the drawing window so keyboard events reach Qt in both Qt 6.7 and 6.12.
  */
 export async function focusCanvas(page) {
-  await page.locator('#screen canvas').focus();
+  const qtWindow = page.locator('[id^="qt-window-"]').first();
+  const alreadyFocused = await qtWindow.evaluate((element) =>
+    element.contains(element.getRootNode().activeElement),
+  );
+  if (!alreadyFocused) await activateQtWindow(page, qtWindow);
+  await focusQtWindow(page, qtWindow);
 }
 
 /**
@@ -84,12 +116,22 @@ async function callBridge(page, name, arg) {
  *   "atom:<index>"         an atom, by 0-based index into the molecule
  *   "bond:<index>"         a bond, by 0-based index into the molecule
  *   "menu:<name or text>"  a row of an already-open context menu
+ *   "table_row:<objectName>:<row>"
+ *                          a row of a visible table, scrolled into view, with
+ *                          its "cells" (visible columns' text), "selected"
+ *                          and "current" state
  *   A widget whose text the user can read also reports "text" — a caption, a
  *   combo box's current item, or a line edit's or spin box's contents — and a
- *   button also reports "checked" and "toolTip".
+ *   button also reports "checked" and "toolTip". A table reports "rowCount",
+ *   its visible column "headers", "selectedRow" and "currentRow" (-1 for none).
  */
-async function getRect(page, selector) {
-  const rect = JSON.parse(await callBridge(page, '_sketcher_get_rect', selector));
+export async function getRect(page, selector) {
+  const encoded = await callBridge(page, '_sketcher_get_rect', selector);
+  // Qt/WASM can yield an empty result for one browser turn while it closes a
+  // modal or lays out its replacement. Treat that as temporarily unavailable
+  // so the normal clickable-state poll can retry instead of parsing it as JSON.
+  if (typeof encoded !== 'string' || encoded.trim() === '') return null;
+  const rect = JSON.parse(encoded);
   return rect && rect.width !== undefined ? rect : null;
 }
 
@@ -106,6 +148,25 @@ export async function requireRect(page, selector) {
     throw new Error(`Nothing visible matches "${selector}"`);
   }
   return rect;
+}
+
+/**
+ * Resize the browser viewport and wait for Qt to see the new canvas size,
+ * which only happens once the browser's ResizeObserver fires
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {number} width
+ * @param {number} height
+ */
+export async function setViewportSize(page, width, height) {
+  const before = await requireRect(page, 'widget:view');
+  await page.setViewportSize({ width, height });
+  await expect
+    .poll(async () => {
+      const view = await getRect(page, 'widget:view');
+      return view !== null && (view.width !== before.width || view.height !== before.height);
+    })
+    .toBe(true);
 }
 
 /**
@@ -165,7 +226,7 @@ export async function loadStructure(page, text) {
  * @param {import('@playwright/test').Page} page
  * @param {string} format - a key of Module.Format, e.g. "MDL_MOLV3000"
  */
-async function getExportedText(page, format) {
+export async function getExportedText(page, format) {
   return page.evaluate((name) => Module.sketcher_export_text(Module.Format[name]), format);
 }
 
@@ -184,11 +245,15 @@ export async function getExportedHelm(page) {
 }
 
 /**
- * Select all items on the canvas via Cmd+A / Ctrl+A.
+ * Select all items on the canvas and wait for the selection controls to
+ * reflect the completed selection.
  */
 export async function selectAll(page) {
-  await focusCanvas(page);
-  await page.keyboard.press('ControlOrMeta+a');
+  await clickWidget(page, 'select_all_btn');
+  await expect.poll(async () => (await widgetState(page, 'select_all_btn')).enabled).toBe(false);
+  await expect
+    .poll(async () => (await widgetState(page, 'clear_selection_btn')).enabled)
+    .toBe(true);
 }
 
 /**
@@ -362,7 +427,7 @@ export async function mouseDrag(
  * @param {import('@playwright/test').Page} page
  * @param {string} selector - see getRect
  */
-async function waitForClickable(page, selector) {
+export async function waitForClickable(page, selector) {
   let rect;
   await expect
     .poll(
@@ -387,7 +452,7 @@ async function waitForClickable(page, selector) {
  * @param {string} selector - see getRect
  * @param {object} [options] - see mouseClick
  */
-async function click(page, selector, options) {
+export async function clickSelector(page, selector, options) {
   const rect = await waitForClickable(page, selector);
   await mouseClick(page, rect.x + rect.width / 2, rect.y + rect.height / 2, options);
 }
@@ -403,7 +468,7 @@ async function click(page, selector, options) {
  * @param {object} [options] - see mouseClick
  */
 export async function clickWidget(page, name, options) {
-  await click(page, `widget:${name}`, options);
+  await clickSelector(page, `widget:${name}`, options);
 }
 
 // ToolButtonWithPopup::m_popup_delay is 250 ms, and releasing before it elapses
@@ -426,15 +491,32 @@ export async function clickPopupTool(page, name) {
   if (!owner) {
     throw new Error(`"${name}" is not visible and is not inside a popup`);
   }
+  // When the owner is embedded in a cascading QMenu, Qt does not create that
+  // submenu until its hover delay expires. Waiting before resolving the owner
+  // prevents a same-named sidebar button from winning the lookup meanwhile.
+  await page.waitForTimeout(500);
   const rect = await waitForClickable(page, `widget:${owner}`);
   const x = rect.x + rect.width / 2;
   const y = rect.y + rect.height / 2;
   await showMouseMarker(page, x, y);
   await page.mouse.move(x, y, { steps: 4 });
   await page.mouse.down();
-  await page.waitForTimeout(POPUP_HOLD_MS);
-  await page.mouse.up();
-  await click(page, `widget:${name}`);
+  try {
+    await page.waitForTimeout(POPUP_HOLD_MS);
+    const target = await waitForClickable(page, `widget:${name}`);
+    const targetX = target.x + target.width / 2;
+    const targetY = target.y + target.height / 2;
+    await showMouseMarker(page, targetX, targetY);
+    // A ToolButtonWithPopup closes its press-and-hold popup if the original
+    // press is released before the target is activated. Keep that press held
+    // while clicking the desired tool, matching a person's press-drag-click
+    // sequence and the interaction Squish performs.
+    await page.mouse.move(targetX, targetY, { steps: 4 });
+    await page.mouse.down();
+    await page.mouse.up();
+  } finally {
+    await page.mouse.up();
+  }
 }
 
 /**
@@ -447,15 +529,15 @@ export async function clickPopupTool(page, name) {
  * @param {object} [options] - see mouseClick
  */
 export async function clickItem(page, kind, index, options) {
-  await click(page, `${kind}:${index}`, options);
+  await clickSelector(page, `${kind}:${index}`, options);
 }
 
 /**
  * Move the pointer over whatever a selector resolves to.
  *
  * Every selector kind reports "enabled", not just a button, so this waits for an
- * enabled target the way click() does — its callers hover a menu row to open the
- * submenu underneath it, and a disabled row has none to open.
+ * enabled target the way clickSelector() does — its callers hover a menu row to
+ * open the submenu underneath it, and a disabled row has none to open.
  *
  * @param {import('@playwright/test').Page} page
  * @param {string} selector - see getRect
@@ -501,7 +583,7 @@ export async function contextMenuAction(page, selector, ...path) {
       for (const label of path.slice(0, -1)) {
         await hover(page, `menu:${label}`);
       }
-      await click(page, `menu:${path.at(-1)}`);
+      await clickSelector(page, `menu:${path.at(-1)}`);
       return;
     } catch (error) {
       lastError = error;
@@ -551,6 +633,10 @@ export async function openContextMenu(page, selector, ...path) {
  *
  * Throws if no action matches or the match is disabled.
  *
+ * Many menu actions that open a dialog are connected with a queued connection
+ * (SKETCH-2653), so the dialog may not be showing yet when this returns. Wait
+ * for it, e.g. with expectDialog(), before querying its widgets.
+ *
  * @param {import('@playwright/test').Page} page
  * @param {string} nameOrText - objectName, or the row's visible text
  */
@@ -592,4 +678,257 @@ export async function drawElement(page, element) {
 export async function drawBond(page) {
   const center = await getDrawingAreaCenter(page);
   await mouseDrag(page, center, { x: center.x + 100, y: center.y });
+}
+
+export async function openSketcher(page) {
+  // The wrapper's WASM adapter imports these helpers, so load it on demand.
+  const { Sketcher } = await import('./sketcher/wrappers/sketcher.js');
+  const sk = new Sketcher(page);
+  await sk.open();
+  await expect
+    .poll(() => page.evaluate(() => typeof Module._sketcher_inspect_scene))
+    .toBe('function');
+  return sk;
+}
+
+export const center = (rect) => ({
+  x: rect.centerX ?? rect.x + rect.width / 2,
+  y: rect.centerY ?? rect.y + rect.height / 2,
+});
+
+// Inspect the foreground scene, including a modal editor, without mutating it.
+export async function scene(page) {
+  let encoded;
+  await expect
+    .poll(async () => {
+      encoded = await page.evaluate(async () => await Module._sketcher_inspect_scene());
+      // Like getRect, wait through the empty result Qt can return while an
+      // asynchronous import or dialog transition is still completing.
+      return typeof encoded === 'string' && encoded.trim() !== '';
+    })
+    .toBe(true);
+  const state = JSON.parse(encoded);
+  state.atoms.sort((a, b) => a.index - b.index);
+  return state;
+}
+
+export async function waitAtoms(page, count) {
+  await expect.poll(async () => (await scene(page)).atoms.length).toBe(count);
+  return (await scene(page)).atoms;
+}
+
+export async function point(page, index) {
+  const atom = (await scene(page)).atoms.find((item) => item.index === index);
+  expect(atom, `visible atom ${index}`).toBeTruthy();
+  return center(atom);
+}
+
+export async function canvasPoint(page, dx = 0, dy = 0) {
+  const view = await requireRect(page, 'widget:view');
+  return { x: view.x + view.width / 2 + dx, y: view.y + view.height / 2 + dy };
+}
+
+export async function place(page, dx = 0, dy = 0) {
+  const target = await canvasPoint(page, dx, dy);
+  await mouseClick(page, target.x, target.y);
+}
+
+export async function dialogTitle(page) {
+  return (await getRect(page, 'dialog:title'))?.text ?? null;
+}
+
+export async function expectDialog(page, title, timeout = 5000) {
+  await expect.poll(() => dialogTitle(page), { timeout }).toBe(title);
+}
+
+export async function closeDialog(page, button = 'OK') {
+  await clickSelector(page, `dialog:${button}`);
+}
+
+export async function pasteText(page, text) {
+  const { Sketcher } = await import('./sketcher/wrappers/sketcher.js');
+  // Reuse the existing real Import-menu and clipboard workflow. Confirm via
+  // the foreground dialog's measured OK button, including in a nested editor.
+  await new Sketcher(page).import_menu('paste_in_text', text, false);
+  await expect.poll(async () => (await widgetState(page, 'structure_text_edit')).text).toBe(text);
+  await closeDialog(page);
+}
+
+export async function replaceEditor(page, smiles) {
+  if ((await scene(page)).atoms.length > 0) await clear(page);
+  await pasteText(page, smiles);
+  await clickWidget(page, 'fit_btn');
+}
+
+export async function holdPopup(page, button) {
+  const target = center(await waitForClickable(page, `widget:${button}`));
+  await page.mouse.move(target.x, target.y);
+  await page.mouse.down();
+  // ToolButtonWithPopup uses a 250 ms timer; this wait is the actual gesture.
+  await page.waitForTimeout(POPUP_HOLD_MS);
+}
+
+export async function hoverAtom(page, index) {
+  const target = await point(page, index);
+  // A placement can leave the pointer at this exact coordinate. Leave and
+  // re-enter so Qt receives a hover event for the newly created item.
+  await page.mouse.move(1100, 40);
+  await page.mouse.move(target.x, target.y, { steps: 4 });
+}
+
+export async function undo(page) {
+  await clickWidget(page, 'undo_btn');
+}
+
+export async function redo(page) {
+  await clickWidget(page, 'redo_btn');
+}
+
+export async function clear(page) {
+  await clickWidget(page, 'clear_btn');
+  await waitAtoms(page, 0);
+}
+
+export async function moveAtom(page, index, dx, dy) {
+  if (!(await widgetState(page, 'select_tool_btn')).checked) {
+    await clickWidget(page, 'select_tool_btn');
+  }
+  const target = await point(page, index);
+  await mouseClick(page, target.x, target.y);
+  await clickWidget(page, 'move_rotate_btn');
+  await mouseDrag(page, target, { x: target.x + dx, y: target.y + dy });
+  await clickWidget(page, 'clear_selection_btn');
+  await clickWidget(page, 'select_tool_btn');
+}
+
+export async function popupInfo(page, button) {
+  await holdPopup(page, button);
+  try {
+    let popup;
+    await expect
+      .poll(async () => {
+        popup = (await scene(page)).popup;
+        return popup.buttons?.length ?? 0;
+      })
+      .toBeGreaterThan(0);
+    popup.buttons.sort((a, b) => a.y - b.y || a.x - b.x);
+    return popup;
+  } finally {
+    await page.mouse.up();
+  }
+}
+
+export async function popupButtons(page, button) {
+  return (await popupInfo(page, button)).buttons;
+}
+
+export async function dismissPopup(page) {
+  await page.mouse.up();
+  const view = await requireRect(page, 'widget:view');
+  await mouseClick(page, view.x + view.width / 2, view.y - 10);
+}
+
+export async function choosePopup(page, button, symbol, { scroll = false } = {}) {
+  await holdPopup(page, button);
+  try {
+    let target;
+    await expect
+      .poll(
+        async () => {
+          const popup = (await scene(page)).popup;
+          target = popup.buttons?.find((item) => item.text === symbol);
+          if (!target) return false;
+          const pos = center(target);
+          const inside =
+            pos.y > popup.y &&
+            pos.y < popup.y + popup.height &&
+            pos.x > popup.x &&
+            pos.x < popup.x + popup.width;
+          if (!inside && scroll) {
+            await page.mouse.move(popup.x + popup.width / 2, popup.y + popup.height / 2);
+            await page.mouse.wheel(0, pos.y < popup.y ? -900 : 900);
+          }
+          return inside;
+        },
+        { timeout: 15000, message: `${button} contains reachable ${symbol}` },
+      )
+      .toBe(true);
+    const pos = center(target);
+    await mouseClick(page, pos.x, pos.y);
+  } finally {
+    await page.mouse.up();
+  }
+}
+
+export async function screenshotRegion(page, name, rect) {
+  await expect(page).toHaveScreenshot(name, {
+    clip: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    maxDiffPixelRatio: 0.002,
+  });
+}
+
+export async function screenshotView(page, name) {
+  await screenshotRegion(page, name, await requireRect(page, 'widget:view'));
+}
+
+/**
+ * Return the [red, green, blue] color that the page shows at a position. The
+ * screenshot is decoded by the browser, since the tests have no PNG decoder.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {{x: number, y: number}} pos - a position in CSS pixels
+ */
+export async function pixelColor(page, pos) {
+  const png = await page.screenshot({
+    clip: { x: Math.round(pos.x), y: Math.round(pos.y), width: 1, height: 1 },
+    scale: 'css',
+  });
+  return page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+  }, png.toString('base64'));
+}
+
+export async function expectCursor(page, name) {
+  const pos = await canvasPoint(page);
+  await page.mouse.move(pos.x, pos.y);
+  let base64;
+  await expect
+    .poll(async () => {
+      base64 = await page.evaluate(() => Module._sketcher_get_cursor_png());
+      return base64.length;
+    })
+    .toBeGreaterThan(0);
+  expect(Buffer.from(base64, 'base64')).toMatchSnapshot(name, { maxDiffPixelRatio: 0.002 });
+}
+
+export async function relativeLayout(page, order) {
+  const atoms = (await scene(page)).atoms;
+  const ordered = order ? order.map((index) => atoms.find((atom) => atom.index === index)) : atoms;
+  const origin = ordered[0];
+  return ordered.map((atom) => ({
+    x: atom.sceneX - origin.sceneX,
+    y: atom.sceneY - origin.sceneY,
+  }));
+}
+
+export async function expectLayout(page, expected, order) {
+  await expect
+    .poll(async () => {
+      const actual = await relativeLayout(page, order);
+      if (actual.length !== expected.length) return Infinity;
+      return Math.max(
+        ...actual.map((pos, index) =>
+          Math.hypot(pos.x - expected[index].x, pos.y - expected[index].y),
+        ),
+      );
+    })
+    .toBeLessThan(0.1);
 }

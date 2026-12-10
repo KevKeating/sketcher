@@ -161,19 +161,6 @@ void validateAttachmentPointWithDB(
         return;
     }
 
-    bool is_smiles = false;
-    if (monomer->getPropIfPresent(SMILES_MONOMER, is_smiles) && is_smiles) {
-        if (!monomerSmilesHasAttachmentPoint(atom_label, attachment_point)) {
-            fmt::format_to(
-                std::back_inserter(errors),
-                "'{}' attachment point in residue='{}' within "
-                "polymer='{}' is not supported by the monomer database \n",
-                attachment_point, get_residue_number(monomer),
-                get_polymer_id(monomer));
-        }
-        return;
-    }
-
     // Validate individual monomers. The below procedure tries to account for
     // monomer lists
     auto chain_type = getChainType(*monomer);
@@ -222,6 +209,9 @@ void validateAtomAttachmentPoints(
     const schrodinger::rdkit_extensions::MonomerDatabase* monomer_db)
 {
     auto& mol = monomer->getOwningMol();
+    bool smiles_flag = false;
+    const bool is_smiles =
+        monomer->getPropIfPresent(SMILES_MONOMER, smiles_flag) && smiles_flag;
     for (auto bond : mol.atomBonds(monomer)) {
         if (auto attach_pt = getAttachmentPoint(bond, monomer); attach_pt) {
             if (getAttachmentPointUseCount(monomer, *attach_pt) > 1) {
@@ -232,7 +222,26 @@ void validateAtomAttachmentPoints(
                                get_polymer_id(monomer));
             }
 
-            if (monomer_db) {
+            if (is_smiles) {
+                std::string atom_label;
+                if (!monomer->getPropIfPresent(ATOM_LABEL, atom_label)) {
+                    fmt::format_to(
+                        std::back_inserter(errors),
+                        "'{}' attachment point in residue='{}' within "
+                        "polymer='{}' is not supported due to an invalid "
+                        "monomer id.\n",
+                        *attach_pt, get_residue_number(monomer),
+                        get_polymer_id(monomer));
+                } else if (!monomerSmilesHasAttachmentPoint(atom_label,
+                                                            *attach_pt)) {
+                    fmt::format_to(
+                        std::back_inserter(errors),
+                        "'{}' attachment point in residue='{}' within "
+                        "polymer='{}' does not exist in the inline SMILES\n",
+                        *attach_pt, get_residue_number(monomer),
+                        get_polymer_id(monomer));
+                }
+            } else if (monomer_db) {
                 validateAttachmentPointWithDB(monomer, *attach_pt, errors,
                                               *monomer_db);
             }
@@ -477,10 +486,10 @@ std::unique_ptr<Monomer> makeMonomer(const std::string_view name,
     return a;
 }
 
-void mutateMonomer(RDKit::ROMol& monomer_mol, unsigned int monomer_idx,
-                   std::string_view helm_symbol)
+void mutateMonomer(RDKit::ROMol& monomer_mol, const unsigned int monomer_idx,
+                   const std::string_view helm_symbol,
+                   const std::optional<bool> is_smiles)
 {
-    // Currently assumes helm_symbol is in monomer DB
     auto* atom = monomer_mol.getAtomWithIdx(monomer_idx);
     if (atom == nullptr) {
         throw std::runtime_error(fmt::format("Atom {} not found", monomer_idx));
@@ -502,14 +511,15 @@ void mutateMonomer(RDKit::ROMol& monomer_mol, unsigned int monomer_idx,
     auto chain_type = getChainType(*atom);
     auto& db = MonomerDatabase::instance();
     bool in_db = db.getMonomerSmiles(helm_symbol_str, chain_type).has_value();
-    bool is_smiles = !in_db && helm::is_smiles_monomer(helm_symbol_str);
-    atom->setProp(SMILES_MONOMER, is_smiles);
+    bool is_smiles_bool =
+        is_smiles.value_or(!in_db && helm::is_smiles_monomer(helm_symbol_str));
+    atom->setProp(SMILES_MONOMER, is_smiles_bool);
 
     // hack to get some level of canonicalization for monomer mols
     static boost::hash<std::string> hasher;
     // Canonicalize SMILES monomers before storing and hashing
     std::string canon_smiles =
-        is_smiles ? canonicalize_smiles(helm_symbol_str) : helm_symbol_str;
+        is_smiles_bool ? canonicalize_smiles(helm_symbol_str) : helm_symbol_str;
     atom->setProp(CANONICAL_SMILES, canon_smiles);
     atom->setIsotope(hasher(canon_smiles));
 

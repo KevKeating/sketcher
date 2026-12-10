@@ -35,6 +35,22 @@ class SKETCHER_API SketcherSideBar : public SketcherView
     void updateCheckState() override;
 
     /**
+     * Show or hide the atomistic/monomeric interface toggle.
+     */
+    void setInterfaceToggleVisible(const bool visible);
+
+    /**
+     * @return the interface toggle's height hint after applying its style
+     */
+    int getInterfaceToggleHeight() const;
+
+    /**
+     * Set whether the Monomer Database popup's Load Database... (or Update
+     * Database...) link is visible
+     */
+    void setLoadMonomerDatabaseVisible(const bool visible);
+
+    /**
      * Disconnect signals from each widget's updateWidgetsEnabled()
      * slot; called when selection-only mode is enabled in SketcherWidget.
      */

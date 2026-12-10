@@ -23,6 +23,12 @@ namespace schrodinger
 namespace sketcher
 {
 
+QPointF direction_to_qt_vector(const rdkit_extensions::Direction direction)
+{
+    const auto mol_vector = rdkit_extensions::direction_to_vector(direction);
+    return {mol_vector.x, -mol_vector.y};
+}
+
 namespace
 {
 /**
@@ -383,6 +389,15 @@ void trim_line_to_rect(QLineF& line, const QRectF& rect, qreal min_length)
             line.setP2(inter_point);
         }
     }
+}
+
+qreal get_distance_to_rect(const QPointF& point, const QRectF& rect)
+{
+    const qreal dx =
+        std::max({0.0, rect.left() - point.x(), point.x() - rect.right()});
+    const qreal dy =
+        std::max({0.0, rect.top() - point.y(), point.y() - rect.bottom()});
+    return std::hypot(dx, dy);
 }
 
 bool intersection_of_line_and_rect(const QLineF& line, const QRectF& rect,

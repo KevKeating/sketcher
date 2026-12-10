@@ -62,6 +62,9 @@ struct HintFragmentMonomerInfo {
     // the atom index for this monomer in the MolModel molecule. Will be
     // NEW_MONOMER_FROM_DRAG if the monomer is not present in MolModel.
     int atom_idx;
+    // measured bead size in molecular coordinates, used for placement and to
+    // prevent the model's first render from expanding the spacing twice
+    RDGeom::Point3D size{};
 };
 
 constexpr int NEW_MONOMER_FROM_DRAG = -1;
@@ -104,13 +107,6 @@ SKETCHER_API std::string get_attachment_point_for_new_monomer(
  */
 SKETCHER_API std::tuple<const RDKit::Atom*, MonomerType>
 get_monomer_and_type(const AbstractMonomerItem* const monomer_item);
-
-/**
- * @overload takes a monomer instead of monomer coordinates
- */
-SKETCHER_API RDGeom::Point3D
-get_default_coords_for_bound_monomer(const RDKit::Atom* const monomer,
-                                     const rdkit_extensions::Direction dir);
 
 /**
  * @return the unbound attachment point graphics item representing the
@@ -162,7 +158,7 @@ class SKETCHER_API AbstractDrawMonomerOrMonomericConnectionSceneTool
         const rdkit_extensions::ChainType chain_type, const Fonts& fonts,
         const AtomDisplaySettings& atom_display_settings,
         const BondDisplaySettings& bond_display_settings, Scene* scene,
-        MolModel* mol_model);
+        MolModel* mol_model, bool is_smiles_monomer = false);
     virtual ~AbstractDrawMonomerOrMonomericConnectionSceneTool();
 
     // Reimplemented AbstractSceneTool methods
@@ -180,6 +176,7 @@ class SKETCHER_API AbstractDrawMonomerOrMonomericConnectionSceneTool
     rdkit_extensions::ChainType m_chain_type =
         rdkit_extensions::ChainType::CHEM;
     MonomerType m_monomer_type;
+    bool m_is_smiles_monomer;
     Fonts m_bolded_fonts;
     const AtomDisplaySettings* m_atom_display_settings = nullptr;
     const BondDisplaySettings* m_bond_display_settings = nullptr;

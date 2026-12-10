@@ -7,6 +7,7 @@
 #include <QPainterPath>
 #include <QPointF>
 
+#include "schrodinger/rdkit_extensions/monomer_directions.h"
 #include "schrodinger/sketcher/definitions.h"
 #include "schrodinger/sketcher/model/non_molecular_object.h"
 
@@ -26,6 +27,14 @@ namespace schrodinger
 {
 namespace sketcher
 {
+
+/**
+ * Convert a monomer attachment-point direction to a vector in Qt scene
+ * coordinates. Diagonal vectors have components of magnitude one and are
+ * therefore longer than cardinal vectors.
+ */
+SKETCHER_API QPointF
+direction_to_qt_vector(rdkit_extensions::Direction direction);
 
 /**
  * If the given molecule has coordinates, center it on the origin. Otherwise do
@@ -252,6 +261,13 @@ SKETCHER_API void trim_line_to_rect(QLineF& line, const QRectF& subrect,
  */
 SKETCHER_API bool intersection_of_line_and_rect(const QLineF& line,
                                                 const QRectF& rect, QPointF& i);
+
+/**
+ * @return the distance between the given point and the nearest point of the
+ * given rectangle, or zero if the point is inside the rectangle
+ */
+SKETCHER_API qreal get_distance_to_rect(const QPointF& point,
+                                        const QRectF& rect);
 
 /**
  * Update the coordinates of a molecule so that it's directly to the right of
