@@ -124,6 +124,13 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
 
     // Subscribe a callback that doesn't need the previous database. See the
     // overload above for details.
+    // Note that this must be a template. slot_type's constructor accepts any
+    // callable, so a non-template overload (e.g. one taking
+    // boost::function<void()>) would make calls with a lambda ambiguous, since
+    // both overloads would require a user-defined conversion. A template binds
+    // the callback directly, which is a better match. The requires clause
+    // sends callbacks that can accept the previous database (e.g. generic
+    // lambdas) to the overload above.
     template <typename Callback>
     requires(std::invocable<Callback&> &&
              !std::invocable<Callback&, const MonomerDatabase*>)
