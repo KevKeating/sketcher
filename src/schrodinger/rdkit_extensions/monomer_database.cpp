@@ -1106,16 +1106,27 @@ std::optional<MonomerID>
 MonomerDatabase::findMonomerBySmiles(const std::string& smiles,
                                      ChainType polymer_type) const
 {
+    auto matches = findMonomersBySmiles(smiles, polymer_type);
+    if (matches.empty()) {
+        return std::nullopt;
+    }
+    return std::move(matches.front());
+}
+
+std::vector<MonomerID>
+MonomerDatabase::findMonomersBySmiles(const std::string& smiles,
+                                      ChainType polymer_type) const
+{
     const auto query = get_monomer_smiles_signature(smiles);
     if (!query) {
-        return std::nullopt;
+        return {};
     }
 
     auto cache_it = m_monomer_smiles_signature_cache.find(polymer_type);
     if (cache_it == m_monomer_smiles_signature_cache.end()) {
         std::unordered_set<std::string> core_symbols;
         for (auto& info :
-             getMonomers({m_core_monomers_db}, polymer_type, false)) {
+             getMonomers({m_core_monomers_db.get()}, polymer_type, false)) {
             if (info.symbol) {
                 core_symbols.insert(std::move(*info.symbol));
             }
@@ -1149,6 +1160,7 @@ MonomerDatabase::findMonomerBySmiles(const std::string& smiles,
                        .first;
     }
 
+    std::vector<MonomerID> matches;
     for (const auto& candidate : cache_it->second) {
         if (candidate.signature.structure != query->structure) {
             continue;
@@ -1164,10 +1176,10 @@ MonomerDatabase::findMonomerBySmiles(const std::string& smiles,
             }
         }
         if (leaving_groups_match) {
-            return candidate.id;
+            matches.push_back(candidate.id);
         }
     }
-    return std::nullopt;
+    return matches;
 }
 
 opt_string_t MonomerDatabase::getNaturalAnalog(const std::string& monomer_id,

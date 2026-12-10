@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <boost/shared_ptr.hpp>
+#include <boost/signals2/connection.hpp>
 #include <QSet>
 #include <QWidget>
 #include <rdkit/Geometry/point.h>
@@ -48,6 +49,11 @@ class SketcherWidgetForm;
 
 namespace schrodinger
 {
+
+namespace rdkit_extensions
+{
+class MonomerDatabase;
+}
 
 namespace sketcher
 {
@@ -408,6 +414,12 @@ class SKETCHER_API SketcherWidget : public QWidget
     Scene* m_scene = nullptr;
 
     /**
+     * Connection to the monomer database change notifications. Declared after
+     * the models so that it disconnects before they're destroyed.
+     */
+    boost::signals2::scoped_connection m_database_connection;
+
+    /**
      * Context menus
      */
     AttachmentPointContextMenu* m_attachment_point_context_menu = nullptr;
@@ -651,6 +663,20 @@ class SKETCHER_API SketcherWidget : public QWidget
     void onBondHovered(const RDKit::Bond* bond);
 
     void onMolModelChanged(const bool molecule_changed);
+
+    /**
+     * Respond to a monomer database update by updating the monomers in the
+     * MolModel to match the new database (see
+     * MolModel::updateMonomersForDatabaseChange). If any monomers change, the
+     * undo stack is cleared, since earlier undo commands refer to monomers by
+     * their names in the old database.
+     *
+     * @param old_db A snapshot of the database from before the update, or
+     * nullptr if no monomer definitions changed. The snapshot is only valid
+     * during this call.
+     */
+    void
+    onMonomerDatabaseChanged(const rdkit_extensions::MonomerDatabase* old_db);
 
     /**
      * Attempt to add the given text to the MolModel instance. See

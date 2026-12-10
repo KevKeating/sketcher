@@ -252,6 +252,13 @@ SketcherWidget::SketcherWidget(QWidget* parent,
             emit representationChanged();
         }
     });
+    // Call the slot directly rather than via QMetaObject::invokeMethod, since
+    // the snapshot of the old database is only valid during the callback
+    m_database_connection =
+        rdkit_extensions::MonomerDatabase::instance().subscribeToChanges(
+            [this](const rdkit_extensions::MonomerDatabase* old_db) {
+                onMonomerDatabaseChanged(old_db);
+            });
     connect(m_ui->view, &View::pinchGestureFinished, this,
             &SketcherWidget::representationChanged);
     connect(m_scene, &Scene::representationChangingAtomDragFinished, this,
@@ -322,6 +329,21 @@ SketcherWidget::SketcherWidget(QWidget* parent,
 }
 
 SketcherWidget::~SketcherWidget() = default;
+
+void SketcherWidget::onMonomerDatabaseChanged(
+    const rdkit_extensions::MonomerDatabase* old_db)
+{
+    if (old_db == nullptr) {
+        // no existing monomer definitions changed
+        return;
+    }
+    if (m_mol_model->updateMonomersForDatabaseChange(*old_db)) {
+        // Earlier undo commands refer to monomers by their names in the old
+        // database, and those names may no longer exist or may now refer to
+        // different structures, so don't let the user undo back to them
+        m_undo_stack->clear();
+    }
+}
 
 void SketcherWidget::setRenderOptions(const RenderOptions& options)
 {

@@ -35,6 +35,7 @@
 #include "schrodinger/sketcher/ui/ui_sketcher_widget.h"
 #include "schrodinger/sketcher/widget/monomer_tool_widget.h"
 #include "schrodinger/sketcher/widget/sketcher_top_bar.h"
+#include "schrodinger/rdkit_extensions/monomer_database_update_test_data.h"
 #include "custom_monomer_test_helpers.h"
 #include "monomer_database_test_helpers.h"
 #include "sketcher_widget_test_fixture.h"
@@ -1367,6 +1368,63 @@ BOOST_AUTO_TEST_CASE(
     BOOST_TEST(sk.getString(Format::HELM) ==
                "PEPTIDE1{A.G.[C(=O)[C@H](C)N([*:1])C]}$$$$V2.0");
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+/**
+ * Updating the monomer database updates the affected monomers on the canvas.
+ * If any monomers change, the undo stack is cleared, since earlier undo
+ * commands refer to monomers by their names in the old database. Otherwise,
+ * the undo stack is left alone.
+ */
+BOOST_AUTO_TEST_CASE(test_monomer_database_update_updates_monomers)
+{
+    ResetMonomerDatabase reset_db;
+    TestSketcherWidget& sk = *TestWidgetFixture::get();
+    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
+    auto& db = schrodinger::rdkit_extensions::MonomerDatabase::instance();
+    load_custom_monomers(
+        schrodinger::rdkit_extensions::OLD_CUSTOM_MONOMERS_JSON, 5);
+    const auto removed_smiles = db.getMonomerSmiles("Removed", ChainType::CHEM);
+    BOOST_REQUIRE(removed_smiles.has_value());
+    sk.addFromString(
+        std::string(
+            schrodinger::rdkit_extensions::MONOMER_DATABASE_UPDATE_HELM),
+        Format::HELM);
+    const auto original_labels = get_atom_labels(*sk.m_mol_model->getMol());
+    BOOST_REQUIRE_EQUAL(original_labels.size(), 8u);
+    const auto undo_count = sk.m_undo_stack->count();
+    BOOST_REQUIRE(undo_count > 0);
+    QSignalSpy molecule_changed(&sk, &SketcherWidget::moleculeChanged);
+
+    // adding a monomer that doesn't affect the canvas leaves the canvas and
+    // the undo stack alone
+    const auto insert_result = db.insertMonomersFromJson(R"json([
+        {
+          "symbol":"Unused", "polymer_type":"CHEM", "natural_analog":"",
+          "smiles":"[*:1]CCCC(I)(I)CCC[*:2]", "name":"Unused",
+          "monomer_type":"Undefined", "author":"test"
+        }
+    ])json");
+    BOOST_REQUIRE(insert_result.second.empty());
+    BOOST_TEST(get_atom_labels(*sk.m_mol_model->getMol()) == original_labels,
+               boost::test_tools::per_element());
+    BOOST_TEST(sk.m_undo_stack->count() == undo_count);
+    BOOST_TEST(molecule_changed.count() == 0);
+
+    load_custom_monomers(
+        schrodinger::rdkit_extensions::NEW_CUSTOM_MONOMERS_JSON, 6);
+    const auto* mol = sk.m_mol_model->getMol();
+    BOOST_TEST(
+        get_atom_labels(*mol) ==
+            (std::vector<std::string>{"Moved2", "Reused2", *removed_smiles,
+                                      "Same", "Inline", "MyAla", "A", "MyAla"}),
+        boost::test_tools::per_element());
+    for (const auto* atom : mol->atoms()) {
+        BOOST_TEST(atom->getProp<bool>(SMILES_MONOMER) ==
+                   (atom->getIdx() == 2));
+    }
+    BOOST_TEST(sk.m_undo_stack->count() == 0);
+    BOOST_TEST(molecule_changed.count() == 1);
 }
 
 /**

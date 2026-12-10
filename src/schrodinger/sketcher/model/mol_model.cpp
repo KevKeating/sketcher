@@ -2398,6 +2398,22 @@ void MolModel::mutateMonomers(
     doCommandUsingSnapshots(cmd_func, "Mutate monomers", WhatChanged::MOLECULE);
 }
 
+bool MolModel::updateMonomersForDatabaseChange(
+    const rdkit_extensions::MonomerDatabase& old_db)
+{
+    auto replacements = rdkit_extensions::findMonomerReplacementsForDatabase(
+        m_mol, rdkit_extensions::MonomerDatabase::instance(), &old_db);
+    if (replacements.empty()) {
+        return false;
+    }
+    auto cmd_func = [this, replacements = std::move(replacements)]() {
+        rdkit_extensions::applyMonomerReplacements(m_mol, replacements);
+    };
+    doCommandUsingSnapshots(cmd_func, "Update monomers for monomer database",
+                            WhatChanged::MOLECULE);
+    return true;
+}
+
 void MolModel::mutateBonds(const std::unordered_set<const RDKit::Bond*>& bonds,
                            BondTool bond_tool)
 {

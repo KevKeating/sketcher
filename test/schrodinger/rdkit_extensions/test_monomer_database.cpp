@@ -364,6 +364,16 @@ BOOST_AUTO_TEST_CASE(find_monomer_by_smiles_prefers_standard_then_core_monomers)
     ])json");
     BOOST_TEST(find_symbol(alanine, ChainType::PEPTIDE) == "A");
     BOOST_TEST(find_symbol(d_alanine, ChainType::PEPTIDE) == "dA");
+    // findMonomersBySmiles() returns every match in order of preference
+    std::vector<std::string> alanine_symbols;
+    for (const auto& match :
+         db.findMonomersBySmiles(alanine, ChainType::PEPTIDE)) {
+        alanine_symbols.push_back(match.symbol);
+    }
+    BOOST_TEST(alanine_symbols == (std::vector<std::string>{"A", "0A", "1Ala"}),
+               boost::test_tools::per_element());
+    BOOST_TEST(
+        db.findMonomersBySmiles("not a SMILES", ChainType::PEPTIDE).empty());
 
     // A standard custom monomer is preferred over a core analog
     load(R"json([

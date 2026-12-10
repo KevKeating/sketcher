@@ -941,6 +941,21 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
                         const bool is_smiles = false);
 
     /**
+     * Update the monomers in the molecule so that they agree with the current
+     * monomer database after a database update. Inline SMILES monomers that
+     * are now in the database become database monomers, and database monomers
+     * that were renamed or removed are renamed or become inline SMILES
+     * monomers. See rdkit_extensions::findMonomerReplacementsForDatabase for
+     * details. All changes are made in a single undo command, and no command
+     * is created if no monomers need to change.
+     *
+     * @param old_db The monomer database from before the update
+     * @return Whether any monomers were changed
+     */
+    bool updateMonomersForDatabaseChange(
+        const rdkit_extensions::MonomerDatabase& old_db);
+
+    /**
      * Mutate all selected bonds
      * @param bond_tool The type of bond to mutate to
      */
