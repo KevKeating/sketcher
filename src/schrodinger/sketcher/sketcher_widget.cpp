@@ -1739,7 +1739,7 @@ bool SketcherWidget::handleNucleicAcidKeyboardShortcuts(
             {Qt::Key_U, {"U", StdNucleobase::U_OR_T, NucleicAcidTool::U}},
             {Qt::Key_T, {"T", StdNucleobase::U_OR_T, NucleicAcidTool::T}},
             {Qt::Key_N, {"N", StdNucleobase::N, NucleicAcidTool::N}},
-    };
+        };
 
     // behavior for the keyboard keys that represent sugars, depending on
     // the currently active tool
@@ -1753,7 +1753,7 @@ bool SketcherWidget::handleNucleicAcidKeyboardShortcuts(
              {"R", NucleicAcidTool::RNA_NUCLEOTIDE, NucleicAcidTool::R}},
             {Qt::Key_D,
              {"dR", NucleicAcidTool::DNA_NUCLEOTIDE, NucleicAcidTool::dR}},
-    };
+        };
 
     // behavior for the P key (i.e. phosphate), depending on
     // the currently active tool
