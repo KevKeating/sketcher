@@ -702,7 +702,7 @@ get_monomer_smiles_signature(const std::string& smiles)
     for (auto* atom : mol->atoms()) {
         if (atom->getAtomicNum() == 1) {
             if (const auto number =
-                    schrodinger::rdkit_extensions::getAttachmentPointNum(
+                    schrodinger::rdkit_extensions::get_attachment_point_num(
                         *atom)) {
                 atom->setAtomMapNum(*number);
             }
@@ -716,7 +716,7 @@ get_monomer_smiles_signature(const std::string& smiles)
     monomer_smiles_signature_t result;
     for (const auto* atom : mol->atoms()) {
         const auto number =
-            schrodinger::rdkit_extensions::getAttachmentPointNum(*atom);
+            schrodinger::rdkit_extensions::get_attachment_point_num(*atom);
         if (!number) {
             continue;
         }
@@ -753,7 +753,8 @@ get_monomer_smiles_signature(const std::string& smiles)
     }
 
     try {
-        schrodinger::rdkit_extensions::normalizeAttachmentPoints(*mol);
+        schrodinger::rdkit_extensions::
+            replace_leaving_groups_with_attachment_point_dummies(*mol);
         RDKit::MolOps::sanitizeMol(*mol);
         // Unmarked stereocenters are already absolute. The editor may add an
         // explicit ABS group; it does not change their meaning. Retain AND/OR

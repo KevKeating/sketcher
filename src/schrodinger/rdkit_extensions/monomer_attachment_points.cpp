@@ -13,7 +13,7 @@ namespace schrodinger::rdkit_extensions
 {
 
 std::optional<unsigned int>
-getAttachmentPointNumFromAtomLabel(const RDKit::Atom& atom)
+get_attachment_point_num_from_atom_label(const RDKit::Atom& atom)
 {
     std::string label;
     atom.getPropIfPresent(RDKit::common_properties::atomLabel, label);
@@ -30,7 +30,7 @@ getAttachmentPointNumFromAtomLabel(const RDKit::Atom& atom)
     return std::nullopt;
 }
 
-std::optional<unsigned int> getAttachmentPointNum(const RDKit::Atom& atom)
+std::optional<unsigned int> get_attachment_point_num(const RDKit::Atom& atom)
 {
     unsigned int number = 0;
     if (atom.getPropIfPresent(RDKit::common_properties::molAtomMapNumber,
@@ -38,7 +38,8 @@ std::optional<unsigned int> getAttachmentPointNum(const RDKit::Atom& atom)
         number > 0) {
         return number;
     }
-    if (const auto label_number = getAttachmentPointNumFromAtomLabel(atom)) {
+    if (const auto label_number =
+            get_attachment_point_num_from_atom_label(atom)) {
         return label_number;
     }
     if (atom.getAtomicNum() == 0 && atom.getIsotope() > 0) {
@@ -47,14 +48,14 @@ std::optional<unsigned int> getAttachmentPointNum(const RDKit::Atom& atom)
     return std::nullopt;
 }
 
-void normalizeAttachmentPoints(RDKit::RWMol& mol)
+void replace_leaving_groups_with_attachment_point_dummies(RDKit::RWMol& mol)
 {
     // Adding atoms invalidates atom iterators, so only visit atoms from the
     // input molecule by index.
     const auto input_atom_count = mol.getNumAtoms();
     for (auto atom_idx = 0u; atom_idx < input_atom_count; ++atom_idx) {
         auto* atom = mol.getAtomWithIdx(atom_idx);
-        const auto attachment_point_num = getAttachmentPointNum(*atom);
+        const auto attachment_point_num = get_attachment_point_num(*atom);
         if (!attachment_point_num) {
             continue;
         }

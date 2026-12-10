@@ -243,7 +243,7 @@ get_attachment_points_for_atomistic_mol(const RDKit::ROMol& mol)
     std::vector<std::pair<int, std::string>> attachment_points;
     for (const auto* atom : mol.atoms()) {
         const auto attachment_point_num =
-            rdkit_extensions::getAttachmentPointNum(*atom);
+            rdkit_extensions::get_attachment_point_num(*atom);
         if (!attachment_point_num) {
             continue;
         }
@@ -281,7 +281,8 @@ std::string normalize_smiles_attachment_points(const std::string& smiles)
     auto mol = rdkit_extensions::to_rdkit(
         smiles, rdkit_extensions::Format::EXTENDED_SMILES);
 
-    rdkit_extensions::normalizeAttachmentPoints(*mol);
+    rdkit_extensions::replace_leaving_groups_with_attachment_point_dummies(
+        *mol);
     return rdkit_extensions::to_string(
         *mol, rdkit_extensions::Format::EXTENDED_SMILES);
 }
