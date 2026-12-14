@@ -942,15 +942,15 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
                         const bool is_smiles = false);
 
     /**
-     * Replace each of the specified monomers with a new HELM symbol or inline
+     * Mutate each of the specified monomers to a new HELM symbol or inline
      * SMILES. All changes are made in a single undo command, and no command is
      * created if replacements is empty.
      *
-     * @param replacements The monomers to replace and their new identities
+     * @param replacements The monomers to mutate and their new identities
      * @param description A description for the undo command
      */
-    void replaceMonomers(const std::vector<MonomerReplacement>& replacements,
-                         const QString& description = "Mutate monomers");
+    void mutateMonomers(const std::vector<MonomerReplacement>& replacements,
+                        const QString& description = "Mutate monomers");
 
     /**
      * Mutate all selected bonds

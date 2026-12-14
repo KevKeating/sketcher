@@ -344,8 +344,8 @@ void SketcherWidget::onMonomerDatabaseChanged(
     if (replacements.empty()) {
         return;
     }
-    m_mol_model->replaceMonomers(replacements,
-                                 "Update monomers for monomer database");
+    m_mol_model->mutateMonomers(replacements,
+                                "Update monomers for monomer database");
     // Earlier undo commands refer to monomers by their names in the old
     // database, and those names may no longer exist or may now refer to
     // different structures, so don't let the user undo back to them

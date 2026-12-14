@@ -2392,10 +2392,10 @@ void MolModel::mutateMonomers(
         replacements.push_back(
             {atom->getIdx(), std::string(helm_symbol), is_smiles});
     }
-    replaceMonomers(replacements);
+    mutateMonomers(replacements);
 }
 
-void MolModel::replaceMonomers(
+void MolModel::mutateMonomers(
     const std::vector<MonomerReplacement>& replacements,
     const QString& description)
 {

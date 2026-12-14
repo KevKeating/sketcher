@@ -4509,11 +4509,11 @@ BOOST_AUTO_TEST_CASE(test_mutateMonomers_peptide)
 }
 
 /**
- * Verify that replaceMonomers changes only the specified monomers in a single
+ * Verify that mutateMonomers changes only the specified monomers in a single
  * undo command with the given description, and that it doesn't create an undo
  * command if there's nothing to replace.
  */
-BOOST_AUTO_TEST_CASE(test_replaceMonomers)
+BOOST_AUTO_TEST_CASE(test_mutateMonomers_replacements)
 {
     QUndoStack undo_stack;
     TestMolModel model(&undo_stack);
@@ -4521,11 +4521,11 @@ BOOST_AUTO_TEST_CASE(test_replaceMonomers)
     const auto* mol = model.getMol();
     const auto undo_count = undo_stack.count();
 
-    model.replaceMonomers({});
+    model.mutateMonomers({});
     BOOST_TEST(undo_stack.count() == undo_count);
 
-    model.replaceMonomers({{0, "C", false}, {2, "V", false}},
-                          "Custom description");
+    model.mutateMonomers({{0, "C", false}, {2, "V", false}},
+                         "Custom description");
     BOOST_TEST(undo_stack.count() == undo_count + 1);
     BOOST_TEST(undo_stack.undoText() == "Custom description");
     std::vector<std::string> res_names;
@@ -4535,7 +4535,7 @@ BOOST_AUTO_TEST_CASE(test_replaceMonomers)
     BOOST_TEST(res_names == (std::vector<std::string>{"C", "G", "V"}),
                boost::test_tools::per_element());
 
-    model.replaceMonomers({{1, "A", false}});
+    model.mutateMonomers({{1, "A", false}});
     BOOST_TEST(undo_stack.undoText() == "Mutate monomers");
     BOOST_TEST(get_monomer_res_name(mol->getAtomWithIdx(1)) == "A");
 
