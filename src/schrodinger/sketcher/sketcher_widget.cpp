@@ -11,6 +11,7 @@
 #include <QMimeData>
 #include <QScreen>
 #include <QSvgRenderer>
+#include <QThread>
 #include <QWidget>
 #include <rdkit/GraphMol/ChemReactions/Reaction.h>
 #include <rdkit/GraphMol/Conformer.h>
@@ -334,6 +335,7 @@ SketcherWidget::~SketcherWidget() = default;
 void SketcherWidget::onMonomerDatabaseChanged(
     const rdkit_extensions::MonomerDatabase& old_db)
 {
+    Q_ASSERT(QThread::currentThread() == thread());
     const auto replacements = find_monomer_replacements_for_database(
         *m_mol_model->getMol(), rdkit_extensions::MonomerDatabase::instance(),
         old_db);

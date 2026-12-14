@@ -86,6 +86,10 @@ class ModelObjsByType;
 
 /**
  * Sketcher widget meant for use in LiveDesign and Maestro.
+ *
+ * While any SketcherWidget exists, update MonomerDatabase::instance() only
+ * on the GUI thread. Database updates synchronously modify each widget's
+ * molecule and undo history as needed.
  */
 class SKETCHER_API SketcherWidget : public QWidget
 {
