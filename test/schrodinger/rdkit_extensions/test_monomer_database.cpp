@@ -64,7 +64,11 @@ BOOST_AUTO_TEST_CASE(database_change_subscriptions)
         BOOST_CHECK_EQUAL(notifications, 5);
         db.resetMonomerDefinitions();
         BOOST_CHECK_EQUAL(notifications, 6);
+        // Resetting when there are no custom definitions is a no-op
+        db.resetMonomerDefinitions();
+        BOOST_CHECK_EQUAL(notifications, 6);
     }
+    db.loadMonomersFromJson("[]");
     db.resetMonomerDefinitions();
     BOOST_CHECK_EQUAL(notifications, 6);
 }
@@ -72,12 +76,14 @@ BOOST_AUTO_TEST_CASE(database_change_subscriptions)
 BOOST_AUTO_TEST_CASE(database_change_subscription_overloads)
 {
     // Callbacks that can accept the previous database receive it, even if they
-    // could also be called without arguments
+    // could also be called without arguments. Note that MonomerDatabase is
+    // noncopyable, so a callback that takes its arguments by value can only
+    // be called without arguments.
     auto& db = MonomerDatabase::instance();
     db.resetMonomerDefinitions();
     int num_args = -1;
     auto connection = db.subscribeToChanges(
-        [&](auto... args) { num_args = sizeof...(args); });
+        [&](const auto&... args) { num_args = sizeof...(args); });
     db.loadMonomersFromJson("[]");
     BOOST_CHECK_EQUAL(num_args, 1);
 }
@@ -101,18 +107,12 @@ BOOST_AUTO_TEST_CASE(database_change_snapshots)
 
     std::string expected_old;
     opt_string_t expected_a;
-    bool expect_snapshot = true;
     int notifications = 0;
-    auto check_snapshot = [&](const MonomerDatabase* old_database) {
+    auto check_snapshot = [&](const MonomerDatabase& old_database) {
         ++notifications;
-        if (!expect_snapshot) {
-            BOOST_CHECK(old_database == nullptr);
-            return;
-        }
-        BOOST_REQUIRE(old_database != nullptr);
-        BOOST_CHECK(old_database != &db);
-        BOOST_CHECK_EQUAL(old_database->getMonomerDefinitions(), expected_old);
-        BOOST_CHECK(old_database->getMonomerSmiles("A", ChainType::PEPTIDE) ==
+        BOOST_CHECK(&old_database != &db);
+        BOOST_CHECK_EQUAL(old_database.getMonomerDefinitions(), expected_old);
+        BOOST_CHECK(old_database.getMonomerSmiles("A", ChainType::PEPTIDE) ==
                     expected_a);
     };
     auto first = db.subscribeToChanges(check_snapshot);
@@ -166,8 +166,6 @@ BOOST_AUTO_TEST_CASE(database_change_snapshots)
     // to the file. Core queries must still work after that snapshot is freed.
     update([&]() { db.resetMonomerDefinitions(); });
     BOOST_CHECK(db.getMonomerSmiles("A", ChainType::PEPTIDE) == core_a);
-    expect_snapshot = false;
-    update([&]() { db.resetMonomerDefinitions(); });
 }
 
 BOOST_DATA_TEST_CASE(Check_Core_Monomers_Are_Canonical,

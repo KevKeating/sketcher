@@ -19,6 +19,10 @@
 #include "schrodinger/sketcher/rdkit/monomeric.h"
 #include "schrodinger/sketcher/monomer_database_update_test_data.h"
 
+// Use a temporary custom monomer database file so that the tests never read
+// or overwrite the user's custom monomer database
+BOOST_GLOBAL_FIXTURE(LocalMonomerDbFixture);
+
 namespace schrodinger
 {
 namespace sketcher
@@ -78,13 +82,12 @@ BOOST_AUTO_TEST_CASE(test_find_monomer_replacements_for_database)
     int notifications = 0;
     {
         auto connection =
-            db.subscribeToChanges([&](const MonomerDatabase* old_db) {
+            db.subscribeToChanges([&](const MonomerDatabase& old_db) {
                 ++notifications;
-                BOOST_TEST_REQUIRE(old_db != nullptr);
                 replacements = find_monomer_replacements_for_database(
-                    *monomer_mol, db, *old_db);
+                    *monomer_mol, db, old_db);
                 unknown_replacements = find_monomer_replacements_for_database(
-                    *unknown_mol, db, *old_db);
+                    *unknown_mol, db, old_db);
             });
         BOOST_REQUIRE(
             db.loadMonomersFromJson(NEW_CUSTOM_MONOMERS_JSON).second.empty());
@@ -134,10 +137,9 @@ BOOST_AUTO_TEST_CASE(test_find_monomer_replacements_for_database_reset)
     std::vector<MonomerReplacement> replacements;
     {
         auto connection =
-            db.subscribeToChanges([&](const MonomerDatabase* old_db) {
-                BOOST_TEST_REQUIRE(old_db != nullptr);
+            db.subscribeToChanges([&](const MonomerDatabase& old_db) {
                 replacements = find_monomer_replacements_for_database(
-                    *monomer_mol, db, *old_db);
+                    *monomer_mol, db, old_db);
             });
         db.resetMonomerDefinitions();
     }

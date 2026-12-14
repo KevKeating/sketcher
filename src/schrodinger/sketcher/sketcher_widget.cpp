@@ -257,7 +257,7 @@ SketcherWidget::SketcherWidget(QWidget* parent,
     // the snapshot of the old database is only valid during the callback
     m_database_connection =
         rdkit_extensions::MonomerDatabase::instance().subscribeToChanges(
-            [this](const rdkit_extensions::MonomerDatabase* old_db) {
+            [this](const rdkit_extensions::MonomerDatabase& old_db) {
                 onMonomerDatabaseChanged(old_db);
             });
     connect(m_ui->view, &View::pinchGestureFinished, this,
@@ -332,15 +332,11 @@ SketcherWidget::SketcherWidget(QWidget* parent,
 SketcherWidget::~SketcherWidget() = default;
 
 void SketcherWidget::onMonomerDatabaseChanged(
-    const rdkit_extensions::MonomerDatabase* old_db)
+    const rdkit_extensions::MonomerDatabase& old_db)
 {
-    if (old_db == nullptr) {
-        // no existing monomer definitions changed
-        return;
-    }
     const auto replacements = find_monomer_replacements_for_database(
         *m_mol_model->getMol(), rdkit_extensions::MonomerDatabase::instance(),
-        *old_db);
+        old_db);
     if (replacements.empty()) {
         return;
     }

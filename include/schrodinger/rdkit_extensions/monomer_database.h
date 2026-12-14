@@ -114,12 +114,10 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // run synchronously after cache invalidation and must not throw or mutate
     // the database. Notifications may also be sent for no-op updates.
     // The argument is a read-only snapshot of the previous database, valid
-    // only during the callback. A null pointer guarantees that existing
-    // effective definitions are unchanged; a non-null pointer conservatively
-    // indicates that definitions may have changed or disappeared. Do not
-    // retain the pointer or references into the snapshot for deferred work.
+    // only during the callback. Do not retain it or references into it for
+    // deferred work.
     [[nodiscard]] boost::signals2::scoped_connection subscribeToChanges(
-        const boost::signals2::signal<void(const MonomerDatabase*)>::slot_type&
+        const boost::signals2::signal<void(const MonomerDatabase&)>::slot_type&
             callback);
 
     // Subscribe a callback that doesn't need the previous database. See the
@@ -129,13 +127,13 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // ambiguous, as both overloads would require a user-defined conversion.
     template <typename Callback>
     requires(std::invocable<Callback&> &&
-             !std::invocable<Callback&, const MonomerDatabase*>)
+             !std::invocable<Callback&, const MonomerDatabase&>)
         [[nodiscard]] boost::signals2::scoped_connection
         subscribeToChanges(Callback&& callback)
     {
         return subscribeToChanges(
             [callback = std::forward<Callback>(callback)](
-                const MonomerDatabase*) mutable { callback(); });
+                const MonomerDatabase&) mutable { callback(); });
     }
 
     // Populate the custom monomers table with the given SQL.
@@ -360,9 +358,9 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     void dumpToFile(sqlite3* db, boost::filesystem::path db_file) const;
 
     // Invalidate derived data before notifying readers of a completed update.
-    void onDatabaseChanged(const MonomerDatabase* old_database);
+    void onDatabaseChanged(const MonomerDatabase& old_database);
 
-    boost::signals2::signal<void(const MonomerDatabase*)> m_database_changed;
+    boost::signals2::signal<void(const MonomerDatabase&)> m_database_changed;
 
     database_ptr_t m_core_monomers_db;
     database_ptr_t m_custom_monomers_db;

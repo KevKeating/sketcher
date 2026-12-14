@@ -682,16 +682,15 @@ class SKETCHER_API SketcherWidget : public QWidget
     /**
      * Respond to a monomer database update by updating the monomers in the
      * MolModel to match the new database (see
-     * find_monomer_replacements_for_database). If any monomers change, the
-     * undo stack is cleared, since earlier undo commands refer to monomers by
-     * their names in the old database.
+     * find_monomer_replacements_for_database). If any monomers change, the undo
+     * stack is cleared, since interpreting earlier versions of the structure
+     * using the new database would result in an incorrect atomistic structure.
      *
-     * @param old_db A snapshot of the database from before the update, or
-     * nullptr if no monomer definitions changed. The snapshot is only valid
-     * during this call.
+     * @param old_db A snapshot of the database from before the update. The
+     * snapshot is only valid during this call.
      */
     void
-    onMonomerDatabaseChanged(const rdkit_extensions::MonomerDatabase* old_db);
+    onMonomerDatabaseChanged(const rdkit_extensions::MonomerDatabase& old_db);
 
     /**
      * Attempt to add the given text to the MolModel instance. See
