@@ -27,6 +27,7 @@
 #include "schrodinger/sketcher/model/tags.h"
 #include "schrodinger/sketcher/rdkit/atom_properties.h"
 #include "schrodinger/sketcher/rdkit/fragment.h"
+#include "schrodinger/sketcher/rdkit/monomer_database_update.h"
 
 class QObject;
 class QPointF;
@@ -941,19 +942,15 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
                         const bool is_smiles = false);
 
     /**
-     * Update the monomers in the molecule so that they agree with the current
-     * monomer database after a database update. Inline SMILES monomers that
-     * are now in the database become database monomers, and database monomers
-     * that were renamed or removed are renamed or become inline SMILES
-     * monomers. See rdkit_extensions::findMonomerReplacementsForDatabase for
-     * details. All changes are made in a single undo command, and no command
-     * is created if no monomers need to change.
+     * Replace each of the specified monomers with a new HELM symbol or inline
+     * SMILES. All changes are made in a single undo command, and no command is
+     * created if replacements is empty.
      *
-     * @param old_db The monomer database from before the update
-     * @return Whether any monomers were changed
+     * @param replacements The monomers to replace and their new identities
+     * @param description A description for the undo command
      */
-    bool updateMonomersForDatabaseChange(
-        const rdkit_extensions::MonomerDatabase& old_db);
+    void replaceMonomers(const std::vector<MonomerReplacement>& replacements,
+                         const QString& description = "Mutate monomers");
 
     /**
      * Mutate all selected bonds

@@ -682,7 +682,7 @@ class SKETCHER_API SketcherWidget : public QWidget
     /**
      * Respond to a monomer database update by updating the monomers in the
      * MolModel to match the new database (see
-     * MolModel::updateMonomersForDatabaseChange). If any monomers change, the
+     * find_monomer_replacements_for_database). If any monomers change, the
      * undo stack is cleared, since earlier undo commands refer to monomers by
      * their names in the old database.
      *

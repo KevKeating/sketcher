@@ -42,6 +42,7 @@
 #include "schrodinger/sketcher/rdkit/atom_properties.h"
 #include "schrodinger/sketcher/rdkit/fragment.h"
 #include "schrodinger/sketcher/rdkit/mol_update.h"
+#include "schrodinger/sketcher/rdkit/monomer_database_update.h"
 #include "schrodinger/sketcher/rdkit/monomeric.h"
 #include "schrodinger/sketcher/rdkit/periodic_table.h"
 #include "schrodinger/sketcher/rdkit/rgroup.h"
@@ -2386,32 +2387,26 @@ void MolModel::mutateMonomers(
     std::vector<const RDKit::Atom*> matching_monomers;
     std::ranges::copy_if(atoms, std::back_inserter(matching_monomers),
                          matches_target);
-    if (matching_monomers.empty()) {
-        return;
+    std::vector<MonomerReplacement> replacements;
+    replacements.reserve(matching_monomers.size());
+    for (auto* atom : matching_monomers) {
+        replacements.push_back(
+            {atom->getIdx(), std::string(helm_symbol), is_smiles});
     }
-    auto cmd_func = [this, matching_monomers, helm_symbol, is_smiles]() {
-        for (auto* atom : matching_monomers) {
-            rdkit_extensions::mutateMonomer(m_mol, atom->getIdx(), helm_symbol,
-                                            is_smiles);
-        }
-    };
-    doCommandUsingSnapshots(cmd_func, "Mutate monomers", WhatChanged::MOLECULE);
+    replaceMonomers(replacements);
 }
 
-bool MolModel::updateMonomersForDatabaseChange(
-    const rdkit_extensions::MonomerDatabase& old_db)
+void MolModel::replaceMonomers(
+    const std::vector<MonomerReplacement>& replacements,
+    const QString& description)
 {
-    auto replacements = rdkit_extensions::findMonomerReplacementsForDatabase(
-        m_mol, rdkit_extensions::MonomerDatabase::instance(), &old_db);
     if (replacements.empty()) {
-        return false;
+        return;
     }
-    auto cmd_func = [this, replacements = std::move(replacements)]() {
-        rdkit_extensions::applyMonomerReplacements(m_mol, replacements);
+    auto cmd_func = [this, replacements]() {
+        apply_monomer_replacements(m_mol, replacements);
     };
-    doCommandUsingSnapshots(cmd_func, "Update monomers for monomer database",
-                            WhatChanged::MOLECULE);
-    return true;
+    doCommandUsingSnapshots(cmd_func, description, WhatChanged::MOLECULE);
 }
 
 void MolModel::mutateBonds(const std::unordered_set<const RDKit::Bond*>& bonds,

@@ -9,7 +9,7 @@
 
 namespace schrodinger
 {
-namespace rdkit_extensions
+namespace sketcher
 {
 
 /**
@@ -105,5 +105,5 @@ constexpr std::string_view MONOMER_DATABASE_UPDATE_HELM =
     "CHEM5{[C(CC[*:2])(F)(F)CC[*:1]]}|"
     "PEPTIDE1{[MyAla].A.[MyAla]}$$$$V2.0";
 
-} // namespace rdkit_extensions
+} // namespace sketcher
 } // namespace schrodinger

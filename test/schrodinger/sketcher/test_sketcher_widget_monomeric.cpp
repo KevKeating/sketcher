@@ -38,9 +38,9 @@
 #include "schrodinger/sketcher/ui/ui_sketcher_widget.h"
 #include "schrodinger/sketcher/widget/monomer_tool_widget.h"
 #include "schrodinger/sketcher/widget/sketcher_top_bar.h"
-#include "schrodinger/rdkit_extensions/monomer_database_update_test_data.h"
 #include "custom_monomer_test_helpers.h"
 #include "monomer_database_test_helpers.h"
+#include "monomer_database_update_test_data.h"
 #include "sketcher_widget_test_fixture.h"
 #include "test_common.h"
 
@@ -1543,14 +1543,10 @@ BOOST_AUTO_TEST_CASE(test_monomer_database_update_updates_monomers)
     TestSketcherWidget& sk = *TestWidgetFixture::get();
     sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
     auto& db = schrodinger::rdkit_extensions::MonomerDatabase::instance();
-    load_custom_monomers(
-        schrodinger::rdkit_extensions::OLD_CUSTOM_MONOMERS_JSON, 5);
+    load_custom_monomers(OLD_CUSTOM_MONOMERS_JSON, 5);
     const auto removed_smiles = db.getMonomerSmiles("Removed", ChainType::CHEM);
     BOOST_REQUIRE(removed_smiles.has_value());
-    sk.addFromString(
-        std::string(
-            schrodinger::rdkit_extensions::MONOMER_DATABASE_UPDATE_HELM),
-        Format::HELM);
+    sk.addFromString(std::string(MONOMER_DATABASE_UPDATE_HELM), Format::HELM);
     const auto original_labels = get_atom_labels(*sk.m_mol_model->getMol());
     BOOST_REQUIRE_EQUAL(original_labels.size(), 8u);
     const auto undo_count = sk.m_undo_stack->count();
@@ -1572,8 +1568,7 @@ BOOST_AUTO_TEST_CASE(test_monomer_database_update_updates_monomers)
     BOOST_TEST(sk.m_undo_stack->count() == undo_count);
     BOOST_TEST(molecule_changed.count() == 0);
 
-    load_custom_monomers(
-        schrodinger::rdkit_extensions::NEW_CUSTOM_MONOMERS_JSON, 6);
+    load_custom_monomers(NEW_CUSTOM_MONOMERS_JSON, 6);
     const auto* mol = sk.m_mol_model->getMol();
     BOOST_TEST(
         get_atom_labels(*mol) ==
