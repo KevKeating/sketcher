@@ -1,9 +1,9 @@
 #pragma once
 
-#include <string>
 #include <vector>
 
 #include "schrodinger/sketcher/definitions.h"
+#include "schrodinger/sketcher/rdkit/monomeric.h"
 
 namespace RDKit
 {
@@ -19,20 +19,6 @@ class MonomerDatabase;
 
 namespace sketcher
 {
-
-/**
- * A new identity for a single monomer
- */
-struct MonomerReplacement {
-    /// The index of the monomer to change
-    unsigned int atom_idx;
-    /// The HELM symbol or inline SMILES to mutate the monomer to
-    std::string helm_symbol;
-    /// Whether helm_symbol is an inline SMILES
-    bool is_smiles;
-
-    bool operator==(const MonomerReplacement&) const = default;
-};
 
 /**
  * Determine which monomers in the given molecule need to change so that they
@@ -62,17 +48,6 @@ find_monomer_replacements_for_database(
     const RDKit::ROMol& monomer_mol,
     const rdkit_extensions::MonomerDatabase& new_db,
     const rdkit_extensions::MonomerDatabase& old_db);
-
-/**
- * Apply the given replacements to the molecule (see
- * rdkit_extensions::mutateMonomer)
- *
- * @param monomer_mol The molecule to modify in place
- * @param replacements The replacements to apply
- */
-SKETCHER_API void
-apply_monomer_replacements(RDKit::ROMol& monomer_mol,
-                           const std::vector<MonomerReplacement>& replacements);
 
 } // namespace sketcher
 } // namespace schrodinger

@@ -27,7 +27,7 @@
 #include "schrodinger/sketcher/model/tags.h"
 #include "schrodinger/sketcher/rdkit/atom_properties.h"
 #include "schrodinger/sketcher/rdkit/fragment.h"
-#include "schrodinger/sketcher/rdkit/monomer_database_update.h"
+#include "schrodinger/sketcher/rdkit/monomeric.h"
 
 class QObject;
 class QPointF;

@@ -1782,5 +1782,16 @@ bool is_hydrogen_bond(const RDKit::Bond* const bond)
     return custom_linkage == H_BOND_LINKAGE;
 }
 
+void apply_monomer_replacements(
+    RDKit::ROMol& monomer_mol,
+    const std::vector<MonomerReplacement>& replacements)
+{
+    for (const auto& replacement : replacements) {
+        rdkit_extensions::mutateMonomer(monomer_mol, replacement.atom_idx,
+                                        replacement.helm_symbol,
+                                        replacement.is_smiles);
+    }
+}
+
 } // namespace sketcher
 } // namespace schrodinger
