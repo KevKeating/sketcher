@@ -1533,9 +1533,7 @@ BOOST_AUTO_TEST_CASE(
 
 /**
  * Updating the monomer database updates the affected monomers on the canvas.
- * If any monomers change, the undo stack is cleared, since earlier undo
- * commands refer to monomers by their names in the old database. Otherwise,
- * the undo stack is left alone.
+ * The update itself does not add or remove undo commands.
  */
 BOOST_AUTO_TEST_CASE(test_monomer_database_update_updates_monomers)
 {
@@ -1579,8 +1577,90 @@ BOOST_AUTO_TEST_CASE(test_monomer_database_update_updates_monomers)
         BOOST_TEST(atom->getProp<bool>(SMILES_MONOMER) ==
                    (atom->getIdx() == 2));
     }
-    BOOST_TEST(sk.m_undo_stack->count() == 0);
+    BOOST_TEST(sk.m_undo_stack->count() == undo_count);
     BOOST_TEST(molecule_changed.count() == 1);
+    const auto updated = sk.getString(Format::HELM);
+    sk.m_undo_stack->undo();
+    BOOST_TEST(sk.isEmpty());
+    sk.m_undo_stack->redo();
+    BOOST_TEST(sk.getString(Format::HELM) == updated);
+}
+
+/**
+ * Snapshots from different revisions can use the same symbol for different
+ * structures. A later reset must recover the right SMILES for each one.
+ */
+BOOST_AUTO_TEST_CASE(test_database_change_reused_symbol_in_history)
+{
+    ResetMonomerDatabase reset_db;
+    auto& sk = *TestWidgetFixture::get();
+    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
+    const auto& db = schrodinger::rdkit_extensions::MonomerDatabase::instance();
+    auto add_reused = [&]() {
+        sk.addFromString("CHEM1{[Reused]}$$$$V2.0", Format::HELM);
+        return db.getMonomerSmiles("Reused", ChainType::CHEM).value();
+    };
+    load_custom_monomers(OLD_CUSTOM_MONOMERS_JSON, 5);
+    const auto first = add_reused();
+    sk.clear();
+    load_custom_monomers(NEW_CUSTOM_MONOMERS_JSON, 6);
+    const auto second = add_reused();
+    BOOST_REQUIRE_NE(first, second);
+    load_custom_monomers("[]", 0);
+    auto check_inline = [&](const std::string& smiles) {
+        const auto* mol = sk.m_mol_model->getMol();
+        BOOST_REQUIRE_EQUAL(mol->getNumAtoms(), 1u);
+        const auto* atom = mol->getAtomWithIdx(0);
+        BOOST_TEST(atom->getProp<bool>(SMILES_MONOMER));
+        BOOST_TEST(atom->getProp<std::string>(ATOM_LABEL) == smiles);
+    };
+    check_inline(second);
+    sk.m_undo_stack->undo();
+    sk.m_undo_stack->undo();
+    check_inline(first);
+    sk.m_undo_stack->redo();
+    sk.m_undo_stack->redo();
+    check_inline(second);
+}
+
+/**
+ * Reconcile both sides of the undo stack, even when the current canvas is
+ * empty and the symbol has been reassigned since the snapshot was taken.
+ */
+BOOST_AUTO_TEST_CASE(test_database_change_with_undo_and_redo)
+{
+    ResetMonomerDatabase reset_db;
+    auto& sk = *TestWidgetFixture::get();
+    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
+    load_custom_monomers(OLD_CUSTOM_MONOMERS_JSON, 5);
+    sk.addFromString("CHEM1{[Reused]}$$$$V2.0", Format::HELM);
+    sk.clear();
+    sk.addFromString("CHEM1{[Moved]}$$$$V2.0", Format::HELM);
+    auto* stack = sk.m_undo_stack;
+    stack->undo();
+    BOOST_REQUIRE(sk.isEmpty());
+    const auto index = stack->index();
+    const auto count = stack->count();
+    load_custom_monomers(NEW_CUSTOM_MONOMERS_JSON, 6);
+    BOOST_TEST(stack->index() == index);
+    BOOST_TEST(stack->count() == count);
+    stack->undo();
+    BOOST_TEST(sk.getString(Format::HELM) == "CHEM1{[Reused2]}$$$$V2.0");
+    // Change the database again with a visible monomer and a pending redo.
+    load_custom_monomers("[]", 0);
+    BOOST_REQUIRE(sk.m_mol_model->getMol()->getAtomWithIdx(0)->getProp<bool>(
+        SMILES_MONOMER));
+    BOOST_TEST(stack->count() == count);
+    stack->redo();
+    BOOST_TEST(sk.isEmpty());
+    stack->redo();
+    BOOST_REQUIRE(sk.m_mol_model->getMol()->getAtomWithIdx(0)->getProp<bool>(
+        SMILES_MONOMER));
+    load_custom_monomers(NEW_CUSTOM_MONOMERS_JSON, 6);
+    BOOST_TEST(sk.getString(Format::HELM) == "CHEM1{[Moved2]}$$$$V2.0");
+    stack->undo();
+    stack->undo();
+    BOOST_TEST(sk.getString(Format::HELM) == "CHEM1{[Reused2]}$$$$V2.0");
 }
 
 /**

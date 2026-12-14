@@ -49,7 +49,6 @@
 #include "schrodinger/sketcher/model/non_molecular_object.h"
 #include "schrodinger/sketcher/model/sketcher_model.h"
 #include "schrodinger/sketcher/rdkit/monomer_analog.h"
-#include "schrodinger/sketcher/rdkit/monomer_database_update.h"
 #include "schrodinger/sketcher/rdkit/monomeric.h"
 #include "schrodinger/sketcher/molviewer/atom_item.h"
 #include "schrodinger/sketcher/molviewer/bond_item.h"
@@ -336,18 +335,7 @@ void SketcherWidget::onMonomerDatabaseChanged(
     const rdkit_extensions::MonomerDatabase& old_db)
 {
     Q_ASSERT(QThread::currentThread() == thread());
-    const auto replacements = find_monomer_replacements_for_database(
-        *m_mol_model->getMol(), rdkit_extensions::MonomerDatabase::instance(),
-        old_db);
-    if (replacements.empty()) {
-        return;
-    }
-    m_mol_model->mutateMonomers(replacements,
-                                "Update monomers for monomer database");
-    // Earlier undo commands refer to monomers by their names in the old
-    // database, and those names may no longer exist or may now refer to
-    // different structures, so don't let the user undo back to them
-    m_undo_stack->clear();
+    m_mol_model->onMonomerDatabaseChanged(old_db);
 }
 
 void SketcherWidget::setRenderOptions(const RenderOptions& options)

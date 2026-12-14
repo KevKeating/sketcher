@@ -38,21 +38,21 @@ using NewMonomerIdentity = std::pair<std::string, bool>;
  */
 static std::optional<NewMonomerIdentity> find_database_monomer_replacement(
     const std::string& symbol, const ChainType chain_type,
-    const MonomerDatabase& new_db, const MonomerDatabase& old_db)
+    const MonomerDatabase& new_db, const MonomerSmilesMap& definitions)
 {
-    const auto old_smiles = old_db.getMonomerSmiles(symbol, chain_type);
-    if (!old_smiles || old_smiles->empty()) {
+    const auto it = definitions.find({symbol, chain_type});
+    if (it == definitions.end()) {
         // The symbol didn't refer to a known structure before the update, so
         // there's nothing to preserve
         return std::nullopt;
     }
+    const auto& old_smiles = it->second;
     if (new_db.getMonomerSmiles(symbol, chain_type) == old_smiles) {
         // Both databases store canonicalized SMILES, so this avoids
         // comparing structures for unchanged monomers
         return std::nullopt;
     }
-    const auto matches =
-        new_db.findAllMonomersBySmiles(*old_smiles, chain_type);
+    const auto matches = new_db.findAllMonomersBySmiles(old_smiles, chain_type);
     if (std::ranges::any_of(matches, [&symbol](const auto& match) {
             return match.symbol == symbol;
         })) {
@@ -62,7 +62,7 @@ static std::optional<NewMonomerIdentity> find_database_monomer_replacement(
     if (!matches.empty()) {
         return NewMonomerIdentity(matches.front().symbol, false);
     }
-    return NewMonomerIdentity(*old_smiles, true);
+    return NewMonomerIdentity(old_smiles, true);
 }
 
 /**
@@ -83,17 +83,12 @@ find_smiles_monomer_replacement(const std::string& smiles,
     return std::nullopt;
 }
 
-std::vector<MonomerReplacement>
-find_monomer_replacements_for_database(const RDKit::ROMol& monomer_mol,
-                                       const MonomerDatabase& new_db,
-                                       const MonomerDatabase& old_db)
+/**
+ * Visit the monomers whose identities can change with the database.
+ */
+static void for_each_database_monomer(const RDKit::ROMol& monomer_mol,
+                                      const auto& visit)
 {
-    // Molecules often repeat the same monomer, so only look up each symbol or
-    // SMILES once
-    std::map<std::tuple<std::string, ChainType, bool>,
-             std::optional<NewMonomerIdentity>>
-        replacement_cache;
-    std::vector<MonomerReplacement> replacements;
     for (const auto* atom : monomer_mol.atoms()) {
         bool is_smiles = false;
         std::string label;
@@ -116,6 +111,46 @@ find_monomer_replacements_for_database(const RDKit::ROMol& monomer_mol,
             continue;
         }
 
+        if (!is_smiles && is_unknown_monomer(label, chain_type)) {
+            continue;
+        }
+        visit(atom->getIdx(), label, chain_type, is_smiles);
+    }
+}
+
+void cache_monomer_smiles(const RDKit::ROMol& mol, const MonomerDatabase& db,
+                          MonomerSmilesMap& definitions)
+{
+    for_each_database_monomer(mol, [&](unsigned int, const std::string& label,
+                                       ChainType chain_type, bool is_smiles) {
+        if (is_smiles) {
+            return;
+        }
+        MonomerKey key{label, chain_type};
+        if (!definitions.contains(key)) {
+            auto smiles = db.getMonomerSmiles(label, chain_type);
+            if (smiles && !smiles->empty()) {
+                definitions.emplace(std::move(key), std::move(*smiles));
+            }
+        }
+    });
+}
+
+std::vector<MonomerReplacement>
+find_monomer_replacements_for_database(const RDKit::ROMol& monomer_mol,
+                                       const MonomerDatabase& new_db,
+                                       const MonomerSmilesMap& definitions)
+{
+    // Molecules often repeat the same monomer, so only look up each symbol or
+    // SMILES once
+    std::map<std::tuple<std::string, ChainType, bool>,
+             std::optional<NewMonomerIdentity>>
+        replacement_cache;
+    std::vector<MonomerReplacement> replacements;
+    for_each_database_monomer(monomer_mol, [&](unsigned int idx,
+                                               const std::string& label,
+                                               ChainType chain_type,
+                                               bool is_smiles) {
         auto [cache_it, inserted] = replacement_cache.try_emplace(
             std::make_tuple(label, chain_type, is_smiles));
         if (inserted) {
@@ -123,13 +158,13 @@ find_monomer_replacements_for_database(const RDKit::ROMol& monomer_mol,
                 is_smiles
                     ? find_smiles_monomer_replacement(label, chain_type, new_db)
                     : find_database_monomer_replacement(label, chain_type,
-                                                        new_db, old_db);
+                                                        new_db, definitions);
         }
         if (const auto& replacement = cache_it->second) {
             replacements.push_back(
-                {atom->getIdx(), replacement->first, replacement->second});
+                {idx, replacement->first, replacement->second});
         }
-    }
+    });
     return replacements;
 }
 

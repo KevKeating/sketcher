@@ -88,8 +88,8 @@ class ModelObjsByType;
  * Sketcher widget meant for use in LiveDesign and Maestro.
  *
  * While any SketcherWidget exists, update MonomerDatabase::instance() only
- * on the GUI thread. Database updates synchronously modify each widget's
- * molecule and undo history as needed.
+ * on the GUI thread. Database updates synchronously reconcile each widget's
+ * molecule with the new definitions.
  */
 class SKETCHER_API SketcherWidget : public QWidget
 {
@@ -684,11 +684,8 @@ class SKETCHER_API SketcherWidget : public QWidget
     void onMolModelChanged(const bool molecule_changed);
 
     /**
-     * Respond to a monomer database update by updating the monomers in the
-     * MolModel to match the new database (see
-     * find_monomer_replacements_for_database). If any monomers change, the undo
-     * stack is cleared, since interpreting earlier versions of the structure
-     * using the new database would result in an incorrect atomistic structure.
+     * Update the current molecule immediately. The model reconciles earlier
+     * structures when the user undoes or redoes an edit.
      *
      * @param old_db A snapshot of the database from before the update. The
      * snapshot is only valid during this call.

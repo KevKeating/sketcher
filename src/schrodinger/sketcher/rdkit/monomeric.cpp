@@ -112,6 +112,14 @@ std::optional<std::string> lookup_complement_base_symbol(
 
 } // namespace
 
+bool is_unknown_monomer(std::string_view symbol,
+                        rdkit_extensions::ChainType chain_type)
+{
+    using rdkit_extensions::ChainType;
+    return (chain_type == ChainType::PEPTIDE && symbol == "X") ||
+           (chain_type == ChainType::RNA && symbol == "N");
+}
+
 void validate_monomers(const RDKit::ROMol& mol)
 {
     using rdkit_extensions::ChainType;
@@ -130,8 +138,7 @@ void validate_monomers(const RDKit::ROMol& mol)
         } else {
             const auto chain_type = rdkit_extensions::getChainType(*monomer);
             // HELM unknown amino acids and bases have no database entry.
-            if ((chain_type == ChainType::PEPTIDE && label == "X") ||
-                (chain_type == ChainType::RNA && label == "N")) {
+            if (is_unknown_monomer(label, chain_type)) {
                 continue;
             }
             if (!db.getMonomerSmiles(label, chain_type).has_value()) {

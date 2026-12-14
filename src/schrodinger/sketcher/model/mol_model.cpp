@@ -178,6 +178,7 @@ void strip_notes_and_mol_model_tags(RDKit::ROMol& mol)
 
 MolModelSnapshot::MolModelSnapshot(
     const RDKit::RWMol& mol, const std::vector<NonMolecularObject>& pluses,
+    std::shared_ptr<const MonomerSmilesMap> monomer_definitions,
     const std::optional<NonMolecularObject>& arrow,
     const std::unordered_set<AtomTag>& selected_atom_tags,
     const std::unordered_set<BondTag>& selected_bond_tags,
@@ -185,6 +186,7 @@ MolModelSnapshot::MolModelSnapshot(
     const std::unordered_set<NonMolecularTag>& selected_non_molecular_tags,
     const std::vector<HighlightingInfo>& highlighting_info) :
     m_mol(mol),
+    m_monomer_definitions(std::move(monomer_definitions)),
     m_pluses(pluses),
     m_arrow(arrow),
     m_selected_atom_tags(selected_atom_tags),
@@ -568,9 +570,48 @@ void MolModel::doCommandUsingSnapshots(const std::function<void()> do_func,
 
 MolModelSnapshot MolModel::takeSnapshot() const
 {
-    return MolModelSnapshot(m_mol, m_pluses, m_arrow, m_selected_atom_tags,
-                            m_selected_bond_tags, m_selected_s_group_tags,
+    if (isMonomeric()) {
+        cache_monomer_smiles(m_mol,
+                             rdkit_extensions::MonomerDatabase::instance(),
+                             *m_monomer_definitions);
+    }
+    return MolModelSnapshot(m_mol, m_pluses, m_monomer_definitions, m_arrow,
+                            m_selected_atom_tags, m_selected_bond_tags,
+                            m_selected_s_group_tags,
                             m_selected_non_molecular_tags, m_highlighting_info);
+}
+
+bool MolModel::reconcileMonomers(const MonomerSmilesMap& definitions)
+{
+    const auto replacements = find_monomer_replacements_for_database(
+        m_mol, rdkit_extensions::MonomerDatabase::instance(), definitions);
+    if (replacements.empty()) {
+        return false;
+    }
+    apply_monomer_replacements(m_mol, replacements);
+    update_molecule_on_change(m_mol);
+    return true;
+}
+
+void MolModel::onMonomerDatabaseChanged(
+    const rdkit_extensions::MonomerDatabase& old_db)
+{
+    // Even an empty canvas can have undo or redo entries from the old database.
+    auto previous = std::exchange(m_monomer_definitions,
+                                  std::make_shared<MonomerSmilesMap>());
+    if (!isMonomeric()) {
+        return;
+    }
+    // The canvas may have been reconciled since the last snapshot.
+    cache_monomer_smiles(m_mol, old_db, *previous);
+    // Use the usual edit and signal guards without pushing a command, which
+    // would discard the redo history.
+    auto update = [&]() {
+        if (reconcileMonomers(*previous)) {
+            emit modelChanged(WhatChanged::MOLECULE);
+        }
+    };
+    UndoableModelUndoCommand(this, update, {}, {}).redo();
 }
 
 void MolModel::restoreSnapshot(const MolModelSnapshot& snapshot,
@@ -581,8 +622,10 @@ void MolModel::restoreSnapshot(const MolModelSnapshot& snapshot,
     Q_ASSERT(m_allow_edits);
     if (what_changed & WhatChanged::MOLECULE) {
         m_mol = snapshot.m_mol;
-        // we don't need to call update_molecule_on_change since all metadata
-        // was updated before we took the snapshot
+        if (snapshot.m_monomer_definitions != m_monomer_definitions &&
+            isMonomeric()) {
+            reconcileMonomers(*snapshot.m_monomer_definitions);
+        }
     }
     if (what_changed & WhatChanged::NON_MOL_OBJS) {
         m_pluses = snapshot.m_pluses;

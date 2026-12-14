@@ -57,6 +57,36 @@ get_replacements_by_label(const RDKit::ROMol& mol,
 }
 
 /**
+ * The unknown residue symbols are specific to their polymer types. Even
+ * custom definitions with those names must not give the placeholders a
+ * structure. Peptide N, on the other hand, is asparagine.
+ */
+BOOST_AUTO_TEST_CASE(test_cache_monomer_smiles_unknown_residues)
+{
+    ResetMonomerDatabase reset_db;
+    auto& db = MonomerDatabase::instance();
+    constexpr std::string_view json = R"json([
+        {"symbol":"X", "polymer_type":"PEPTIDE", "natural_analog":"X",
+         "smiles":"CCC", "name":"placeholder X", "monomer_type":"Backbone",
+         "author":"test"},
+        {"symbol":"N", "polymer_type":"RNA", "natural_analog":"N",
+         "smiles":"CCCC", "name":"placeholder N", "monomer_type":"Branch",
+         "author":"test"}
+    ])json";
+    BOOST_REQUIRE(db.loadMonomersFromJson(json).second.empty());
+    const auto mol =
+        to_rdkit("PEPTIDE1{X.N}|RNA1{R(N)P}$$$$V2.0", Format::HELM);
+    MonomerSmilesMap definitions;
+    cache_monomer_smiles(*mol, db, definitions);
+    BOOST_TEST(!definitions.contains({"X", ChainType::PEPTIDE}));
+    BOOST_TEST(!definitions.contains({"N", ChainType::RNA}));
+    BOOST_TEST(definitions.contains({"N", ChainType::PEPTIDE}));
+    db.resetMonomerDefinitions();
+    BOOST_TEST(
+        find_monomer_replacements_for_database(*mol, db, definitions).empty());
+}
+
+/**
  * Replacing the custom monomer database renames, converts to inline SMILES, or
  * converts from inline SMILES the monomers that the update affects
  */
@@ -70,29 +100,27 @@ BOOST_AUTO_TEST_CASE(test_find_monomer_replacements_for_database)
     BOOST_REQUIRE(removed_smiles.has_value());
     auto monomer_mol =
         to_rdkit(std::string(MONOMER_DATABASE_UPDATE_HELM), Format::HELM);
+    MonomerSmilesMap definitions;
+    cache_monomer_smiles(*monomer_mol, db, definitions);
+    // Five custom definitions and native A. MyAla occurs twice and the
+    // inline SMILES already carries its own structure.
+    BOOST_TEST(definitions.size() == 6u);
     // nothing changes if the database doesn't change
     BOOST_TEST(
-        find_monomer_replacements_for_database(*monomer_mol, db, db).empty());
+        find_monomer_replacements_for_database(*monomer_mol, db, definitions)
+            .empty());
     // monomers that aren't in the old database are left alone
     const auto unknown_mol =
         to_rdkit("CHEM1{[Unknown]}|PEPTIDE1{X}$$$$V2.0", Format::HELM);
 
-    std::vector<MonomerReplacement> replacements;
-    std::vector<MonomerReplacement> unknown_replacements;
-    int notifications = 0;
-    {
-        auto connection =
-            db.subscribeToChanges([&](const MonomerDatabase& old_db) {
-                ++notifications;
-                replacements = find_monomer_replacements_for_database(
-                    *monomer_mol, db, old_db);
-                unknown_replacements = find_monomer_replacements_for_database(
-                    *unknown_mol, db, old_db);
-            });
-        BOOST_REQUIRE(
-            db.loadMonomersFromJson(NEW_CUSTOM_MONOMERS_JSON).second.empty());
-    }
-    BOOST_TEST(notifications == 1);
+    cache_monomer_smiles(*unknown_mol, db, definitions);
+    BOOST_TEST(definitions.size() == 6u);
+    BOOST_REQUIRE(
+        db.loadMonomersFromJson(NEW_CUSTOM_MONOMERS_JSON).second.empty());
+    const auto replacements =
+        find_monomer_replacements_for_database(*monomer_mol, db, definitions);
+    const auto unknown_replacements =
+        find_monomer_replacements_for_database(*unknown_mol, db, definitions);
     BOOST_TEST(unknown_replacements.empty());
     BOOST_TEST(std::ranges::is_sorted(replacements, {},
                                       &MonomerReplacement::atom_idx));
@@ -134,15 +162,11 @@ BOOST_AUTO_TEST_CASE(test_find_monomer_replacements_for_database_reset)
     BOOST_REQUIRE(inline_smiles.has_value());
     BOOST_REQUIRE(my_ala_smiles.has_value());
 
-    std::vector<MonomerReplacement> replacements;
-    {
-        auto connection =
-            db.subscribeToChanges([&](const MonomerDatabase& old_db) {
-                replacements = find_monomer_replacements_for_database(
-                    *monomer_mol, db, old_db);
-            });
-        db.resetMonomerDefinitions();
-    }
+    MonomerSmilesMap definitions;
+    cache_monomer_smiles(*monomer_mol, db, definitions);
+    db.resetMonomerDefinitions();
+    const auto replacements =
+        find_monomer_replacements_for_database(*monomer_mol, db, definitions);
     // MyAla's structure is still in the core database as A
     BOOST_TEST((replacements ==
                 std::vector<MonomerReplacement>{{0, *inline_smiles, true},
