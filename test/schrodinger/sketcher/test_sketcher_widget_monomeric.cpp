@@ -3,6 +3,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -1660,6 +1661,31 @@ static void check_single_inline_monomer(const RDKit::ROMol& mol,
     const auto* atom = mol.getAtomWithIdx(0);
     BOOST_TEST(atom->getProp<bool>(SMILES_MONOMER));
     BOOST_TEST(atom->getProp<std::string>(ATOM_LABEL) == smiles);
+}
+
+/**
+ * A database update from a worker thread leaves the molecule untouched until
+ * the GUI thread processes the notification.
+ */
+BOOST_AUTO_TEST_CASE(test_monomer_database_update_from_worker_thread)
+{
+    ResetMonomerDatabase reset_db;
+    auto& sk = *TestWidgetFixture::get();
+    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
+    load_custom_monomers(OLD_CUSTOM_MONOMERS_JSON, 5);
+    auto& db = schrodinger::rdkit_extensions::MonomerDatabase::instance();
+    const auto smiles = db.getMonomerSmiles("Removed", ChainType::CHEM).value();
+    sk.addFromString("CHEM1{[Removed]}$$$$V2.0", Format::HELM);
+
+    // Wait without processing events so the GUI can't access the database
+    // during the reset.
+    std::thread worker([&db]() { db.resetMonomerDefinitions(); });
+    worker.join();
+    BOOST_TEST(get_atom_labels(*sk.m_mol_model->getMol()) ==
+                   std::vector<std::string>{"Removed"},
+               boost::test_tools::per_element());
+    QCoreApplication::processEvents();
+    check_single_inline_monomer(*sk.m_mol_model->getMol(), smiles);
 }
 
 /**

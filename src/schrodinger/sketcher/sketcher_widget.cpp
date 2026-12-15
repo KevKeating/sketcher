@@ -8,10 +8,10 @@
 #include <QCursor>
 #include <QGraphicsSvgItem>
 #include <QKeyEvent>
+#include <QMetaObject>
 #include <QMimeData>
 #include <QScreen>
 #include <QSvgRenderer>
-#include <QThread>
 #include <QWidget>
 #include <rdkit/GraphMol/ChemReactions/Reaction.h>
 #include <rdkit/GraphMol/Conformer.h>
@@ -255,9 +255,10 @@ SketcherWidget::SketcherWidget(QWidget* parent,
     });
     m_database_connection =
         rdkit_extensions::MonomerDatabase::instance().subscribeToChanges(
-            [this]() {
-                Q_ASSERT(QThread::currentThread() == thread());
-                m_mol_model->onMonomerDatabaseChanged();
+            [model = m_mol_model]() {
+                QMetaObject::invokeMethod(model,
+                                          &MolModel::onMonomerDatabaseChanged,
+                                          Qt::AutoConnection);
             });
     connect(m_ui->view, &View::pinchGestureFinished, this,
             &SketcherWidget::representationChanged);
