@@ -21,7 +21,6 @@
 #include <QWidget>
 
 #include "schrodinger/rdkit_extensions/file_format.h"
-#include "schrodinger/rdkit_extensions/helm.h"
 #include "schrodinger/rdkit_extensions/helm/monomer_coordgen.h"
 
 #include "schrodinger/sketcher/dialog/file_import_export.h"
@@ -31,8 +30,6 @@
 #include "schrodinger/sketcher/molviewer/abstract_atom_or_monomer_item.h"
 #include "schrodinger/sketcher/molviewer/abstract_graphics_item.h"
 #include "schrodinger/sketcher/molviewer/abstract_monomer_item.h"
-#include "schrodinger/sketcher/molviewer/amino_acid_item.h"
-#include "schrodinger/sketcher/molviewer/nucleic_acid_base_item.h"
 #include "schrodinger/sketcher/molviewer/atom_item.h"
 #include "schrodinger/sketcher/molviewer/bond_item.h"
 #include "schrodinger/sketcher/molviewer/sgroup_item.h"
@@ -98,7 +95,7 @@ Scene::Scene(MolModel* mol_model, SketcherModel* sketcher_model,
 
     connect(m_mol_model, &MolModel::modelChanged, this, &Scene::updateItems);
     connect(m_mol_model, &MolModel::monomerDefinitionsChanged, this,
-            &Scene::refreshMonomerColors);
+            [this]() { updateItems(WhatChanged::MOLECULE); });
 
     connect(m_mol_model, &MolModel::coordinatesChanged, this,
             &Scene::moveInteractiveItems);
@@ -296,25 +293,6 @@ void Scene::clearInteractiveItems(const InteractiveItemFlagType types)
     }
     if (types & InteractiveItemFlag::NON_MOLECULAR) {
         m_non_molecular_to_non_molecular_item.clear();
-    }
-}
-
-void Scene::refreshMonomerColors()
-{
-    for (const auto& [atom, item] : m_atom_to_atom_item) {
-        AbstractMonomerItem* monomer = qgraphicsitem_cast<AminoAcidItem*>(item);
-        if (!monomer) {
-            monomer = qgraphicsitem_cast<NucleicAcidBaseItem*>(item);
-        }
-        // Inline structures have no natural analog. Avoid rendering their
-        // tooltip images again when only database metadata changed.
-        bool is_smiles = false;
-        if (!monomer ||
-            (atom->getPropIfPresent(SMILES_MONOMER, is_smiles) && is_smiles)) {
-            continue;
-        }
-        monomer->updateCachedData();
-        monomer->update();
     }
 }
 

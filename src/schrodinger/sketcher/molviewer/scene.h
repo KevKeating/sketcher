@@ -282,11 +282,6 @@ class SKETCHER_API Scene : public QGraphicsScene
     void onDisplaySettingsChanged();
 
     /**
-     * Refresh colors derived from natural analogs after a database change.
-     */
-    void refreshMonomerColors();
-
-    /**
      * calculate a preview of monomer label sizes for all monomeric atoms and
      * store them as RDKit properties. This is needed in monomer coordgen to
      * allocate enough space for the labels and avoid overlaps
