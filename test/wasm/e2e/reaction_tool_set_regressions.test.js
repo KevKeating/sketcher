@@ -16,13 +16,14 @@ const OBJECT_POSITION = [0, 0];
 const ATOM_POSITION = [150, 0];
 
 /**
- * Wait for the workspace to report whether it is empty, and for the side bar's
- * tool set buttons to agree: an atomistic tool set is always available, but
- * the monomeric one only while the workspace is empty.
+ * Each non-empty workspace in these reaction tests contains an arrow or plus
+ * unless the caller explicitly indicates otherwise.
  */
-async function expectWorkspace(page, empty) {
+async function expectWorkspace(page, empty, hasReactionObject = !empty) {
   await expect.poll(() => isSketcherEmpty(page)).toBe(empty);
-  await expect.poll(async () => (await widgetState(page, 'monomeric_btn')).enabled).toBe(empty);
+  await expect
+    .poll(async () => (await widgetState(page, 'monomeric_btn')).enabled)
+    .toBe(!hasReactionObject);
   expect((await widgetState(page, 'atomistic_btn')).enabled).toBe(true);
 }
 
@@ -74,6 +75,12 @@ for (const [tool, description] of [
       await sk.click_tool('C');
       await sk.click_sketcher(...ATOM_POSITION);
       await waitAtoms(page, 1);
+      await expectWorkspace(page, false);
+
+      await sk.click_tool('erase');
+      await sk.click_sketcher(...OBJECT_POSITION);
+      await expectWorkspace(page, false, false);
+      await undo(page);
       await expectWorkspace(page, false);
 
       await sk.click_tool('erase');

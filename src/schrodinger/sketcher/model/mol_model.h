@@ -217,6 +217,12 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
      */
     bool hasMolecularObjects() const;
 
+    /// Whether the workspace contains a reaction arrow or any plus signs.
+    bool hasReactionObjects() const;
+
+    /// Undoably convert between atomistic and monomeric forms.
+    void toggleMoleculeRepresentation();
+
     /**
      * @return whether anything (atoms, bonds, or non-molecular objects) is
      * selected

@@ -1227,6 +1227,31 @@ static std::string get_peptide_helm(const std::string& sequence,
     return helm + "$$$V2.0";
 }
 
+BOOST_AUTO_TEST_CASE(test_toggle_molecule_representation)
+{
+    QUndoStack history;
+    MolModel model(&history);
+    model.toggleMoleculeRepresentation();
+    BOOST_TEST(history.count() == 0);
+
+    // Start from SMILES so recognition cannot rely on existing residue info.
+    const auto helm = get_peptide_helm("AG");
+    const auto smiles = get_atomistic_smiles(helm);
+    model.addMol(*rdkit_extensions::to_rdkit(smiles, Format::SMILES));
+    model.addNonMolecularObject(NonMolecularType::RXN_PLUS, {5.0, 0.0, 0.0});
+    const auto before = history.index();
+    model.toggleMoleculeRepresentation();
+    BOOST_TEST(history.index() == before);
+    BOOST_TEST(model.hasReactionObjects());
+    history.undo();
+    model.toggleMoleculeRepresentation();
+    BOOST_TEST(model.isMonomeric());
+    BOOST_TEST(get_mol_text(&model, Format::HELM) == helm);
+    model.toggleMoleculeRepresentation();
+    BOOST_TEST(!model.isMonomeric());
+    BOOST_TEST(get_mol_text(&model, Format::SMILES) == smiles);
+}
+
 const std::string ALL_AMINO_ACIDS = "ACDEFGHIKLMNPQRSTVWY";
 
 // HELM, number of atoms, number of stereocenters. These are converted to
