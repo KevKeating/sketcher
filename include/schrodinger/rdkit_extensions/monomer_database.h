@@ -93,10 +93,6 @@ struct RDKIT_EXTENSIONS_API MonomerID {
     bool operator==(const MonomerID&) const = default;
 };
 
-/**
- * Stores core and custom monomer definitions. Note that this class is not
- * thread-safe.
- */
 class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
 {
   public:
