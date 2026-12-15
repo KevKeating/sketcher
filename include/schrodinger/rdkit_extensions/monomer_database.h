@@ -1,9 +1,7 @@
 #pragma once
 
-#include <concepts>
 #include <initializer_list>
 #include <limits>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -113,28 +111,8 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // alive to receive notifications; destroying it unsubscribes. Callbacks
     // run synchronously after cache invalidation and must not throw or mutate
     // the database. Notifications may also be sent for no-op updates.
-    // The argument is a read-only snapshot of the previous database, valid
-    // only during the callback. Do not retain it or references into it for
-    // deferred work.
     [[nodiscard]] boost::signals2::scoped_connection subscribeToChanges(
-        const boost::signals2::signal<void(const MonomerDatabase&)>::slot_type&
-            callback);
-
-    // Subscribe a callback that doesn't need the previous database. See the
-    // overload above for details. Note that this overload must be a template.
-    // slot_type's constructor accepts any callable, so a non-template overload
-    // (e.g. one taking boost::function<void()>) would make calls with a lambda
-    // ambiguous, as both overloads would require a user-defined conversion.
-    template <typename Callback>
-    requires(std::invocable<Callback&> &&
-             !std::invocable<Callback&, const MonomerDatabase&>)
-        [[nodiscard]] boost::signals2::scoped_connection
-        subscribeToChanges(Callback&& callback)
-    {
-        return subscribeToChanges(
-            [callback = std::forward<Callback>(callback)](
-                const MonomerDatabase&) mutable { callback(); });
-    }
+        const boost::signals2::signal<void()>::slot_type& callback);
 
     // Populate the custom monomers table with the given SQL.
     // Note that any prior custom definitions will be dropped
@@ -334,20 +312,9 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // just any db -- we require the proper schema!
     MonomerDatabase();
 
-    using database_ptr_t = std::shared_ptr<sqlite3>;
-
-    // Share ownership without loading defaults or consulting the environment.
-    // Used only for callback-scoped snapshots.
-    MonomerDatabase(database_ptr_t core_db, database_ptr_t custom_db);
-    [[nodiscard]] std::unique_ptr<MonomerDatabase> createSnapshot() const;
-    // Replacement leaves the core unchanged. Retain custom data too unless
-    // the operation may write to its backing file before notification.
-    [[nodiscard]] std::unique_ptr<MonomerDatabase>
-    createReplacementSnapshot(bool may_modify_custom_file) const;
-
     // swaps the SQLite DB we use to read the custom monomers
     // from. The instance will take ownership of the DB and close
-    // the current DB instance once any snapshot has finished using it.
+    // the current DB instance if there's one.
     void swap_custom_monomers_db(sqlite3* db);
 
     // Checks whether the db has the schema that is required
@@ -358,12 +325,12 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     void dumpToFile(sqlite3* db, boost::filesystem::path db_file) const;
 
     // Invalidate derived data before notifying readers of a completed update.
-    void onDatabaseChanged(const MonomerDatabase& old_database);
+    void onDatabaseChanged();
 
-    boost::signals2::signal<void(const MonomerDatabase&)> m_database_changed;
+    boost::signals2::signal<void()> m_database_changed;
 
-    database_ptr_t m_core_monomers_db;
-    database_ptr_t m_custom_monomers_db;
+    sqlite3* m_core_monomers_db = nullptr;
+    sqlite3* m_custom_monomers_db = nullptr;
 
     // Cache for enumerated core SMILES to monomer symbol and chain type.
     mutable std::optional<enumerated_core_smiles_map_t>

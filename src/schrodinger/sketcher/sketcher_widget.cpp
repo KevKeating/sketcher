@@ -253,12 +253,11 @@ SketcherWidget::SketcherWidget(QWidget* parent,
             emit representationChanged();
         }
     });
-    // Call the slot directly rather than via QMetaObject::invokeMethod, since
-    // the snapshot of the old database is only valid during the callback
     m_database_connection =
         rdkit_extensions::MonomerDatabase::instance().subscribeToChanges(
-            [this](const rdkit_extensions::MonomerDatabase& old_db) {
-                onMonomerDatabaseChanged(old_db);
+            [this]() {
+                Q_ASSERT(QThread::currentThread() == thread());
+                m_mol_model->onMonomerDatabaseChanged();
             });
     connect(m_ui->view, &View::pinchGestureFinished, this,
             &SketcherWidget::representationChanged);
@@ -330,13 +329,6 @@ SketcherWidget::SketcherWidget(QWidget* parent,
 }
 
 SketcherWidget::~SketcherWidget() = default;
-
-void SketcherWidget::onMonomerDatabaseChanged(
-    const rdkit_extensions::MonomerDatabase& old_db)
-{
-    Q_ASSERT(QThread::currentThread() == thread());
-    m_mol_model->onMonomerDatabaseChanged(old_db);
-}
 
 void SketcherWidget::setRenderOptions(const RenderOptions& options)
 {

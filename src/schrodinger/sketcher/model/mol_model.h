@@ -959,8 +959,7 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
      * Reconcile the current molecule without changing the undo stack. Older
      * snapshots keep their original definitions until restored.
      */
-    void
-    onMonomerDatabaseChanged(const rdkit_extensions::MonomerDatabase& old_db);
+    void onMonomerDatabaseChanged();
 
     /**
      * Mutate all selected bonds

@@ -583,18 +583,20 @@ MolModelSnapshot MolModel::takeSnapshot() const
 
 bool MolModel::reconcileMonomers(const MonomerSmilesMap& definitions)
 {
-    const auto replacements = find_monomer_replacements_for_database(
-        m_mol, rdkit_extensions::MonomerDatabase::instance(), definitions);
-    if (replacements.empty()) {
-        return false;
+    const auto& db = rdkit_extensions::MonomerDatabase::instance();
+    const auto replacements =
+        find_monomer_replacements_for_database(m_mol, db, definitions);
+    if (!replacements.empty()) {
+        apply_monomer_replacements(m_mol, replacements);
+        update_molecule_on_change(m_mol);
     }
-    apply_monomer_replacements(m_mol, replacements);
-    update_molecule_on_change(m_mol);
-    return true;
+    // Another database update may arrive before the next edit. Remember
+    // every current definition, including symbols that stayed the same.
+    cache_monomer_smiles(m_mol, db, *m_monomer_definitions);
+    return !replacements.empty();
 }
 
-void MolModel::onMonomerDatabaseChanged(
-    const rdkit_extensions::MonomerDatabase& old_db)
+void MolModel::onMonomerDatabaseChanged()
 {
     // Even an empty canvas can have undo or redo entries from the old database.
     auto previous = std::exchange(m_monomer_definitions,
@@ -602,8 +604,6 @@ void MolModel::onMonomerDatabaseChanged(
     if (!isMonomeric()) {
         return;
     }
-    // The canvas may have been reconciled since the last snapshot.
-    cache_monomer_smiles(m_mol, old_db, *previous);
     // Use the usual edit and signal guards without pushing a command, which
     // would discard the redo history.
     auto update = [&]() {

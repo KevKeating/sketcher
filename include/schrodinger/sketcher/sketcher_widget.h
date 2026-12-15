@@ -50,11 +50,6 @@ class SketcherWidgetForm;
 namespace schrodinger
 {
 
-namespace rdkit_extensions
-{
-class MonomerDatabase;
-}
-
 namespace sketcher
 {
 
@@ -682,16 +677,6 @@ class SKETCHER_API SketcherWidget : public QWidget
     void onBondHovered(const RDKit::Bond* bond);
 
     void onMolModelChanged(const bool molecule_changed);
-
-    /**
-     * Update the current molecule immediately. The model reconciles earlier
-     * structures when the user undoes or redoes an edit.
-     *
-     * @param old_db A snapshot of the database from before the update. The
-     * snapshot is only valid during this call.
-     */
-    void
-    onMonomerDatabaseChanged(const rdkit_extensions::MonomerDatabase& old_db);
 
     /**
      * Attempt to add the given text to the MolModel instance. See

@@ -1587,6 +1587,49 @@ BOOST_AUTO_TEST_CASE(test_monomer_database_update_updates_monomers)
 }
 
 /**
+ * Check that the only monomer on the canvas is the expected inline SMILES.
+ */
+static void check_single_inline_monomer(const RDKit::ROMol& mol,
+                                        const std::string& smiles)
+{
+    BOOST_REQUIRE_EQUAL(mol.getNumAtoms(), 1u);
+    const auto* atom = mol.getAtomWithIdx(0);
+    BOOST_TEST(atom->getProp<bool>(SMILES_MONOMER));
+    BOOST_TEST(atom->getProp<std::string>(ATOM_LABEL) == smiles);
+}
+
+/**
+ * A second database change must preserve the original structure even when
+ * there was no intervening edit to populate the new dictionary. Exercise
+ * both a rename and an update that leaves the canvas unchanged.
+ */
+BOOST_DATA_TEST_CASE(
+    test_consecutive_monomer_database_updates,
+    boost::unit_test::data::make({std::make_tuple("Reused", "Reused2"),
+                                  std::make_tuple("Same", "Same")}),
+    original, updated)
+{
+    ResetMonomerDatabase reset_db;
+    auto& sk = *TestWidgetFixture::get();
+    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
+    load_custom_monomers(OLD_CUSTOM_MONOMERS_JSON, 5);
+    const auto& db = schrodinger::rdkit_extensions::MonomerDatabase::instance();
+    const auto smiles = db.getMonomerSmiles(original, ChainType::CHEM).value();
+    sk.addFromString(std::string("CHEM1{[") + original + "]}$$$$V2.0",
+                     Format::HELM);
+    const auto index = sk.m_undo_stack->index();
+    QSignalSpy changed(&sk, &SketcherWidget::moleculeChanged);
+    load_custom_monomers(NEW_CUSTOM_MONOMERS_JSON, 6);
+    BOOST_TEST(sk.getString(Format::HELM) ==
+               std::string("CHEM1{[") + updated + "]}$$$$V2.0");
+    BOOST_TEST(changed.size() ==
+               (std::string_view(original) == updated ? 0 : 1));
+    load_custom_monomers("[]", 0);
+    check_single_inline_monomer(*sk.m_mol_model->getMol(), smiles);
+    BOOST_TEST(sk.m_undo_stack->index() == index);
+}
+
+/**
  * Snapshots from different revisions can use the same symbol for different
  * structures. A later reset must recover the right SMILES for each one.
  */
@@ -1607,20 +1650,13 @@ BOOST_AUTO_TEST_CASE(test_database_change_reused_symbol_in_history)
     const auto second = add_reused();
     BOOST_REQUIRE_NE(first, second);
     load_custom_monomers("[]", 0);
-    auto check_inline = [&](const std::string& smiles) {
-        const auto* mol = sk.m_mol_model->getMol();
-        BOOST_REQUIRE_EQUAL(mol->getNumAtoms(), 1u);
-        const auto* atom = mol->getAtomWithIdx(0);
-        BOOST_TEST(atom->getProp<bool>(SMILES_MONOMER));
-        BOOST_TEST(atom->getProp<std::string>(ATOM_LABEL) == smiles);
-    };
-    check_inline(second);
+    check_single_inline_monomer(*sk.m_mol_model->getMol(), second);
     sk.m_undo_stack->undo();
     sk.m_undo_stack->undo();
-    check_inline(first);
+    check_single_inline_monomer(*sk.m_mol_model->getMol(), first);
     sk.m_undo_stack->redo();
     sk.m_undo_stack->redo();
-    check_inline(second);
+    check_single_inline_monomer(*sk.m_mol_model->getMol(), second);
 }
 
 /**
@@ -1633,6 +1669,9 @@ BOOST_AUTO_TEST_CASE(test_database_change_with_undo_and_redo)
     auto& sk = *TestWidgetFixture::get();
     sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
     load_custom_monomers(OLD_CUSTOM_MONOMERS_JSON, 5);
+    const auto& db = schrodinger::rdkit_extensions::MonomerDatabase::instance();
+    const auto reused = db.getMonomerSmiles("Reused", ChainType::CHEM).value();
+    const auto moved = db.getMonomerSmiles("Moved", ChainType::CHEM).value();
     sk.addFromString("CHEM1{[Reused]}$$$$V2.0", Format::HELM);
     sk.clear();
     sk.addFromString("CHEM1{[Moved]}$$$$V2.0", Format::HELM);
@@ -1646,18 +1685,19 @@ BOOST_AUTO_TEST_CASE(test_database_change_with_undo_and_redo)
     BOOST_TEST(stack->count() == count);
     stack->undo();
     BOOST_TEST(sk.getString(Format::HELM) == "CHEM1{[Reused2]}$$$$V2.0");
-    // Change the database again with a visible monomer and a pending redo.
+    // Immediately after undo, the new dictionary must know Reused2.
     load_custom_monomers("[]", 0);
-    BOOST_REQUIRE(sk.m_mol_model->getMol()->getAtomWithIdx(0)->getProp<bool>(
-        SMILES_MONOMER));
+    check_single_inline_monomer(*sk.m_mol_model->getMol(), reused);
     BOOST_TEST(stack->count() == count);
     stack->redo();
     BOOST_TEST(sk.isEmpty());
-    stack->redo();
-    BOOST_REQUIRE(sk.m_mol_model->getMol()->getAtomWithIdx(0)->getProp<bool>(
-        SMILES_MONOMER));
     load_custom_monomers(NEW_CUSTOM_MONOMERS_JSON, 6);
+    stack->redo();
     BOOST_TEST(sk.getString(Format::HELM) == "CHEM1{[Moved2]}$$$$V2.0");
+    // Immediately after redo, the new dictionary must know Moved2.
+    load_custom_monomers("[]", 0);
+    check_single_inline_monomer(*sk.m_mol_model->getMol(), moved);
+    load_custom_monomers(NEW_CUSTOM_MONOMERS_JSON, 6);
     stack->undo();
     stack->undo();
     BOOST_TEST(sk.getString(Format::HELM) == "CHEM1{[Reused2]}$$$$V2.0");
