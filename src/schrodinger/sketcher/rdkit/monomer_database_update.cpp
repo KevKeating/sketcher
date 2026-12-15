@@ -111,7 +111,8 @@ static void for_each_database_monomer(const RDKit::ROMol& monomer_mol,
             continue;
         }
 
-        if (!is_smiles && is_unknown_monomer(label, chain_type)) {
+        if (!is_smiles &&
+            rdkit_extensions::is_unknown_monomer(label, chain_type)) {
             continue;
         }
         visit(atom->getIdx(), label, chain_type, is_smiles);

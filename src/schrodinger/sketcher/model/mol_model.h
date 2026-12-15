@@ -1049,6 +1049,12 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
     void modelChanged(const WhatChangedType what_changed);
 
     /**
+     * The database changed without changing any monomer identities. Natural
+     * analogs may still have changed, affecting the colors on the canvas.
+     */
+    void monomerDefinitionsChanged();
+
+    /**
      * Signal emitted when the coordinates of the molecule or the non-molecular
      * objects are changed
      */

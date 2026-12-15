@@ -609,6 +609,8 @@ void MolModel::onMonomerDatabaseChanged()
     auto update = [&]() {
         if (reconcileMonomers(*previous)) {
             emit modelChanged(WhatChanged::MOLECULE);
+        } else {
+            emit monomerDefinitionsChanged();
         }
     };
     UndoableModelUndoCommand(this, update, {}, {}).redo();

@@ -57,23 +57,14 @@ get_replacements_by_label(const RDKit::ROMol& mol,
 }
 
 /**
- * The unknown residue symbols are specific to their polymer types. Even
- * custom definitions with those names must not give the placeholders a
- * structure. Peptide N, on the other hand, is asparagine.
+ * The unknown residue symbols are specific to their polymer types.
+ * Peptide N, for example, is asparagine.
  */
 BOOST_AUTO_TEST_CASE(test_cache_monomer_smiles_unknown_residues)
 {
     ResetMonomerDatabase reset_db;
     auto& db = MonomerDatabase::instance();
-    constexpr std::string_view json = R"json([
-        {"symbol":"X", "polymer_type":"PEPTIDE", "natural_analog":"X",
-         "smiles":"CCC", "name":"placeholder X", "monomer_type":"Backbone",
-         "author":"test"},
-        {"symbol":"N", "polymer_type":"RNA", "natural_analog":"N",
-         "smiles":"CCCC", "name":"placeholder N", "monomer_type":"Branch",
-         "author":"test"}
-    ])json";
-    BOOST_REQUIRE(db.loadMonomersFromJson(json).second.empty());
+    db.resetMonomerDefinitions();
     const auto mol =
         to_rdkit("PEPTIDE1{X.N}|RNA1{R(N)P}$$$$V2.0", Format::HELM);
     MonomerSmilesMap definitions;
@@ -81,7 +72,6 @@ BOOST_AUTO_TEST_CASE(test_cache_monomer_smiles_unknown_residues)
     BOOST_TEST(!definitions.contains({"X", ChainType::PEPTIDE}));
     BOOST_TEST(!definitions.contains({"N", ChainType::RNA}));
     BOOST_TEST(definitions.contains({"N", ChainType::PEPTIDE}));
-    db.resetMonomerDefinitions();
     BOOST_TEST(
         find_monomer_replacements_for_database(*mol, db, definitions).empty());
 }

@@ -33,6 +33,12 @@ namespace rdkit_extensions
 {
 enum class ChainType;
 
+/**
+ * Whether the symbol represents an unknown HELM amino acid or base.
+ */
+RDKIT_EXTENSIONS_API bool is_unknown_monomer(std::string_view symbol,
+                                             ChainType chain_type);
+
 using opt_string_t = std::optional<std::string>;
 
 // Returns path of custom monomer database if it exists, otherwise returns
@@ -113,6 +119,10 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // the database. Notifications may also be sent for no-op updates.
     [[nodiscard]] boost::signals2::scoped_connection subscribeToChanges(
         const boost::signals2::signal<void()>::slot_type& callback);
+
+    // Peptide X and RNA N are reserved for unknown residues. JSON imports
+    // report these definitions as failed rows. SQL and SQLite imports reject
+    // the database with a runtime_error if either definition is present.
 
     // Populate the custom monomers table with the given SQL.
     // Note that any prior custom definitions will be dropped
@@ -290,6 +300,11 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // file.
     struct monomer_smiles_candidate_t;
 
+    // Visit matching definitions in preference order until visit returns false.
+    template <typename Visitor>
+    void visitMonomersBySmiles(const std::string& smiles,
+                               ChainType polymer_type, Visitor visit) const;
+
     // Read the monomers from each of the given DBs, in order, skipping any
     // null DB handles.
     // @param dbs : the DB handles to read from.
@@ -317,9 +332,8 @@ class RDKIT_EXTENSIONS_API MonomerDatabase : public boost::noncopyable
     // the current DB instance if there's one.
     void swap_custom_monomers_db(sqlite3* db);
 
-    // Checks whether the db has the schema that is required
-    // by this class (i.e. the table(s) and columns a the
-    // core monomers db)
+    // Return missing schema fields. If the schema is complete, throw
+    // std::runtime_error for definitions of reserved HELM symbols.
     [[nodiscard]] std::vector<std::string> check_db(sqlite3* db) const;
 
     void dumpToFile(sqlite3* db, boost::filesystem::path db_file) const;

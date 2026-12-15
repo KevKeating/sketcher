@@ -9,6 +9,8 @@
 #include <QAbstractButton>
 #include <QCursor>
 #include <QDialogButtonBox>
+#include <QImage>
+#include <QPainter>
 #include <QKeyEvent>
 #include <QAction>
 #include <QMouseEvent>
@@ -21,6 +23,7 @@
 #include <rdkit/GraphMol/GraphMol.h>
 #include <boost/test/data/test_case.hpp>
 #include <boost/test/unit_test.hpp>
+#include <fmt/format.h>
 
 #include "schrodinger/rdkit_extensions/convert.h"
 #include "schrodinger/rdkit_extensions/helm.h"
@@ -32,6 +35,7 @@
 #include "schrodinger/sketcher/menu/cut_copy_action_manager.h"
 #include "schrodinger/sketcher/menu/monomer_context_menu.h"
 #include "schrodinger/sketcher/molviewer/coord_utils.h"
+#include "schrodinger/sketcher/molviewer/monomer_constants.h"
 #include "schrodinger/sketcher/molviewer/monomer_utils.h"
 #include "schrodinger/sketcher/rdkit/monomeric.h"
 #include "schrodinger/sketcher/sketcher_widget.h"
@@ -1532,6 +1536,58 @@ BOOST_AUTO_TEST_CASE(
 }
 
 /**
+ * Changing only a natural analog updates the displayed color without
+ * modifying the molecule or its undo history.
+ */
+BOOST_AUTO_TEST_CASE(test_database_change_refreshes_natural_analog_colors)
+{
+    ResetMonomerDatabase reset_db;
+    auto& sk = *TestWidgetFixture::get();
+    sk.setInterfaceType(InterfaceType::ATOMISTIC_OR_MONOMERIC);
+    auto load = [](const char* analog) {
+        load_custom_monomers(fmt::format(R"json([
+            {{"symbol":"TestPep", "polymer_type":"PEPTIDE", "natural_analog":"{}",
+              "smiles":"CCC", "name":"test peptide", "monomer_type":"Backbone",
+              "author":"test"}},
+            {{"symbol":"TestBase", "polymer_type":"RNA", "natural_analog":"{}",
+              "smiles":"CCCC", "name":"test base", "monomer_type":"Branch",
+              "author":"test"}}
+        ])json",
+                                         analog, analog),
+                             2);
+    };
+    load("A");
+    sk.addFromString("PEPTIDE1{[TestPep]}|RNA1{R([TestBase])P}$$$$V2.0",
+                     Format::HELM);
+    const auto undo_count = sk.m_undo_stack->count();
+    QSignalSpy changed(&sk, &SketcherWidget::moleculeChanged);
+    auto has_color = [&](unsigned int idx, const QColor& color) {
+        const auto* atom = sk.m_mol_model->getMol()->getAtomWithIdx(idx);
+        const auto* item = sk.m_scene->getGraphicsItemForAtom(atom);
+        QImage image(96, 96, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        sk.m_scene->render(&painter, {}, item->sceneBoundingRect());
+        painter.end();
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                if (image.pixelColor(x, y) == color) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    BOOST_TEST(has_color(0, AMINO_ACID_COLOR_BY_RES_NAME.at("A")));
+    BOOST_TEST(has_color(2, NUCLEIC_ACID_COLOR_BY_RES_NAME.at("A")));
+    load("C");
+    BOOST_TEST(has_color(0, AMINO_ACID_COLOR_BY_RES_NAME.at("C")));
+    BOOST_TEST(has_color(2, NUCLEIC_ACID_COLOR_BY_RES_NAME.at("C")));
+    BOOST_TEST(changed.isEmpty());
+    BOOST_TEST(sk.m_undo_stack->count() == undo_count);
+}
+
+/**
  * Updating the monomer database updates the affected monomers on the canvas.
  * The update itself does not add or remove undo commands.
  */
@@ -1547,6 +1603,12 @@ BOOST_AUTO_TEST_CASE(test_monomer_database_update_updates_monomers)
     sk.addFromString(std::string(MONOMER_DATABASE_UPDATE_HELM), Format::HELM);
     const auto original_labels = get_atom_labels(*sk.m_mol_model->getMol());
     BOOST_REQUIRE_EQUAL(original_labels.size(), 8u);
+    auto tooltip = [&](unsigned int idx) {
+        const auto* atom = sk.m_mol_model->getMol()->getAtomWithIdx(idx);
+        return sk.m_scene->getGraphicsItemForAtom(atom)->toolTip();
+    };
+    BOOST_TEST(tooltip(2).isEmpty());
+    BOOST_TEST(tooltip(4).contains("image/svg+xml"));
     const auto undo_count = sk.m_undo_stack->count();
     BOOST_REQUIRE(undo_count > 0);
     QSignalSpy molecule_changed(&sk, &SketcherWidget::moleculeChanged);
@@ -1567,6 +1629,8 @@ BOOST_AUTO_TEST_CASE(test_monomer_database_update_updates_monomers)
     BOOST_TEST(molecule_changed.count() == 0);
 
     load_custom_monomers(NEW_CUSTOM_MONOMERS_JSON, 6);
+    BOOST_TEST(tooltip(2).contains("image/svg+xml"));
+    BOOST_TEST(tooltip(4).isEmpty());
     const auto* mol = sk.m_mol_model->getMol();
     BOOST_TEST(
         get_atom_labels(*mol) ==

@@ -28,6 +28,48 @@
 
 using namespace schrodinger::rdkit_extensions;
 
+BOOST_AUTO_TEST_CASE(reserved_unknown_residues)
+{
+    ResetMonomerDatabase reset;
+    auto& db = MonomerDatabase::instance();
+    constexpr std::string_view json = R"json([
+        {"symbol":"X", "polymer_type":"PEPTIDE", "natural_analog":"X",
+         "smiles":"CCC", "name":"placeholder X", "monomer_type":"Backbone",
+         "author":"test"},
+        {"symbol":"N", "polymer_type":"RNA", "natural_analog":"N",
+         "smiles":"CCCC", "name":"placeholder N", "monomer_type":"Branch",
+         "author":"test"},
+        {"symbol":"N", "polymer_type":"CHEM", "natural_analog":"",
+         "smiles":"CC", "name":"valid N", "monomer_type":"Undefined",
+         "author":"test"}
+    ])json";
+    for (const auto replace : {true, false}) {
+        const auto [success, failure] = replace
+                                            ? db.loadMonomersFromJson(json)
+                                            : db.insertMonomersFromJson(json);
+        BOOST_REQUIRE_EQUAL(success.size(), 1u);
+        BOOST_REQUIRE_EQUAL(failure.size(), 2u);
+        BOOST_CHECK(failure[0].find("PEPTIDE symbol 'X' is reserved") !=
+                    std::string::npos);
+        BOOST_CHECK(failure[1].find("RNA symbol 'N' is reserved") !=
+                    std::string::npos);
+        BOOST_CHECK(!db.getMonomerSmiles("X", ChainType::PEPTIDE));
+        BOOST_CHECK(!db.getMonomerSmiles("N", ChainType::RNA));
+        BOOST_CHECK(db.getMonomerSmiles("N", ChainType::CHEM) == "CC");
+    }
+
+    // Check reserved symbols before replacing active or persisted definitions.
+    BOOST_CHECK_THROW(
+        db.loadMonomersFromSql(
+            "INSERT INTO monomer_definitions (SYMBOL, POLYMER_TYPE, SMILES) "
+            "VALUES (' X ', 'PEPTIDE', 'CCC');"),
+        std::runtime_error);
+    BOOST_CHECK(db.getMonomerSmiles("N", ChainType::CHEM) == "CC");
+    db.loadMonomersFromSQLiteFile(
+        LocalMonomerDbFixture::test_custom_monomer_db);
+    BOOST_CHECK(db.getMonomerSmiles("N", ChainType::CHEM) == "CC");
+}
+
 BOOST_AUTO_TEST_CASE(database_change_subscriptions)
 {
     auto& db = MonomerDatabase::instance();

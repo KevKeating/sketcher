@@ -88,12 +88,6 @@ struct MonomerReplacement {
 };
 
 /**
- * Whether the symbol represents an unknown HELM amino acid or base.
- */
-bool is_unknown_monomer(std::string_view symbol,
-                        rdkit_extensions::ChainType chain_type);
-
-/**
  * Validate the monomers in a monomeric molecule.
  * @throw std::runtime_error if a monomer is missing from the database (other
  * than peptide X and nucleic acid N, which represent unknown monomers) or its
