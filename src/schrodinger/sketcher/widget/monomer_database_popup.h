@@ -160,8 +160,10 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
      * Resize the popup to fit next to the anchor inside the bounds, and move it
      * there. The table and the structure preview shrink to keep the popup
      * inside the bounds, down to the popup's minimum size. The preview always
-     * keeps the structure's aspect ratio. If the minimum size doesn't fit, the
-     * popup's top-left corner is kept inside the bounds.
+     * keeps the structure's aspect ratio. If the normal layout is too wide,
+     * switch to compact mode and show the structure in table tooltips. If the
+     * minimum size still doesn't fit, keep the top-left corner inside the
+     * bounds.
      *
      * The popup calls this when it opens and whenever its screen's available
      * geometry changes.
@@ -191,8 +193,29 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
      */
     bool canOpen() const;
 
+    /**
+     * Handle tooltip requests from the monomer table's viewport. The popup
+     * checks the hovered row against its structure preview so it can show the
+     * structure on demand when that row's structure is absent from the pane.
+     * @param watched The object receiving the event
+     * @param event The event being delivered
+     * @return Whether the event was handled
+     */
     bool eventFilter(QObject* watched, QEvent* event) override;
+
+    /**
+     * Switch between the normal layout and a compact layout that hides the
+     * structure preview, moves the filter description above the table, and
+     * shows row structures in tooltips. Compact mode is typically only needed
+     * on WASM builds when the WASM canvas is very narrow.
+     * @param compact Whether to use the compact layout
+     */
     void setCompact(bool compact);
+
+    /**
+     * @return The polymer types in the active canvas selection, or all types
+     * when nothing is selected
+     */
     MonomerDbPolymerType getAllowedTypes() const;
 
     /**
@@ -322,6 +345,8 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
     bool m_mutation_mode = false;
     std::optional<MonomerDatabaseFilter> m_drawing_filter;
     MonomerDbPolymerType m_allowed = MonomerDbPolymerType::ALL;
+    // Preserve the normal layout's minimum width so the popup can tell when
+    // to restore the preview while minimumSizeHint() reflects compact mode.
     int m_normal_min_width = 0;
     // whether the table is being updated programmatically, during which
     // selection changes must not choose a monomer

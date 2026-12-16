@@ -45,13 +45,6 @@ class SKETCHER_API ScaledPictureLabel : public QLabel
     bool hasPicture() const;
 
     /**
-     * Render a centered picture with its aspect ratio preserved.
-     */
-    static QPixmap renderPicture(const QPicture& picture,
-                                 const QSize& target_size,
-                                 qreal device_pixel_ratio);
-
-    /**
      * Set the size that the label should be when there's room, which is
      * independent of the picture
      */

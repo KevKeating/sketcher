@@ -506,8 +506,8 @@ bool MonomerDatabasePopup::eventFilter(QObject* watched, QEvent* event)
         if (info.smiles) {
             auto picture = get_structure_picture(*info.smiles);
             if (!picture.isNull()) {
-                auto image = ScaledPictureLabel::renderPicture(
-                    picture, PREVIEW_SIZE, 1.0);
+                auto image =
+                    render_picture_to_pixmap(picture, PREVIEW_SIZE, 1.0);
                 QBuffer buffer;
                 buffer.open(QIODevice::WriteOnly);
                 image.save(&buffer, "PNG");
