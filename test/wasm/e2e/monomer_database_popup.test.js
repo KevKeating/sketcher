@@ -477,6 +477,29 @@ test('SKETCH-2920: the popup shrinks its table to stay inside a small canvas, in
   await closeMonomerDatabase(page);
 });
 
+test('SKETCH-2942: the database fits the Live Design drawer and restores its preview on resize', async ({
+  page,
+}) => {
+  const original = page.viewportSize();
+  await setViewportSize(page, 510, 520);
+  await openMonomerDatabase(page);
+  const popup = await requireRect(page, 'widget:monomer_db_popup');
+  expect(contains({ x: 0, y: 0, width: 510, height: 520 }, popup)).toBe(true);
+  expect((await widgetState(page, 'monomer_db_image_lbl')).visible).toBe(false);
+  for (const name of [
+    'monomer_db_close_link',
+    'monomer_db_filter_btn',
+    'monomer_db_description_lbl',
+  ]) {
+    expect(contains(popup, await requireRect(page, 'widget:' + name))).toBe(true);
+  }
+  await setViewportSize(page, original.width, original.height);
+  await expect
+    .poll(async () => (await widgetState(page, 'monomer_db_image_lbl')).visible)
+    .toBe(true);
+  await closeMonomerDatabase(page);
+});
+
 test('SKETCH-2920: below its minimum layout size, the popup keeps its top-left corner inside the canvas', async ({
   page,
 }) => {

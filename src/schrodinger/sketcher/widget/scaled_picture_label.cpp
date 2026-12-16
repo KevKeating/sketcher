@@ -67,12 +67,17 @@ bool ScaledPictureLabel::event(QEvent* event)
 void ScaledPictureLabel::updatePixmap()
 {
     const auto target_size = contentsRect().size();
-    const QRectF source_rect = m_picture.boundingRect();
-    if (m_picture.isNull() || target_size.isEmpty() || source_rect.isEmpty()) {
-        clear();
-        return;
+    setPixmap(renderPicture(m_picture, target_size, devicePixelRatioF()));
+}
+
+QPixmap ScaledPictureLabel::renderPicture(const QPicture& picture,
+                                          const QSize& target_size,
+                                          qreal device_pixel_ratio)
+{
+    const QRectF source_rect = picture.boundingRect();
+    if (picture.isNull() || target_size.isEmpty() || source_rect.isEmpty()) {
+        return {};
     }
-    const qreal device_pixel_ratio = devicePixelRatioF();
     QPixmap pixmap(target_size * device_pixel_ratio);
     pixmap.setDevicePixelRatio(device_pixel_ratio);
     pixmap.fill(Qt::transparent);
@@ -89,9 +94,9 @@ void ScaledPictureLabel::updatePixmap()
         painter.translate((target_size.width() - scaled_size.width()) / 2.0,
                           (target_size.height() - scaled_size.height()) / 2.0);
         painter.scale(scale, scale);
-        painter.drawPicture(-source_rect.topLeft(), m_picture);
+        painter.drawPicture(-source_rect.topLeft(), picture);
     }
-    setPixmap(pixmap);
+    return pixmap;
 }
 
 } // namespace sketcher

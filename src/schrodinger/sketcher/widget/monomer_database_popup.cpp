@@ -4,6 +4,9 @@
 #include <string>
 #include <utility>
 
+#include <QBuffer>
+#include <QHelpEvent>
+#include <QToolTip>
 #include <QHeaderView>
 #include <QHideEvent>
 #include <QIcon>
@@ -119,6 +122,7 @@ MonomerDatabasePopup::MonomerDatabasePopup(const SketcherModel* model,
     m_table_model = new MonomerDatabaseTableModel(this);
     auto* table = m_ui->monomer_db_table;
     table->setModel(m_table_model);
+    table->viewport()->installEventFilter(this);
     auto* header = table->horizontalHeader();
     header->setSectionResizeMode(QHeaderView::Interactive);
     header->setSectionResizeMode(static_cast<int>(MonomerDbColumn::NAME),
@@ -228,7 +232,7 @@ void MonomerDatabasePopup::onFilterChanged(const MonomerDatabaseFilter& filter)
 
 void MonomerDatabasePopup::onFilterButtonClicked()
 {
-    m_filter_popup->showPopup(m_filter);
+    m_filter_popup->showPopup(m_filter, m_allowed);
 }
 
 void MonomerDatabasePopup::updateTableRows()
@@ -429,9 +433,35 @@ void MonomerDatabasePopup::showPopupWithFilter(
     openPopup();
 }
 
+MonomerDbPolymerType MonomerDatabasePopup::getAllowedTypes() const
+{
+    using Type = MonomerDbPolymerType;
+    if (!m_model->hasActiveSelection()) {
+        return Type::ALL;
+    }
+    auto allowed = Type::NONE;
+    if (m_model->hasPeptideSelection()) {
+        allowed = allowed | Type::PEPTIDE;
+    }
+    if (m_model->hasChemSelection()) {
+        allowed = allowed | Type::CHEM;
+    }
+    if (m_model->hasNucleicAcidSelection()) {
+        allowed = allowed | Type::NUCLEIC_ACID;
+    }
+    return allowed;
+}
+
 void MonomerDatabasePopup::openPopup()
 {
     m_mutation_mode = m_model->hasActiveSelection();
+    m_allowed = getAllowedTypes();
+    if (m_mutation_mode) {
+        m_drawing_filter = m_filter;
+        const auto types = m_filter.getPolymerTypes() & m_allowed;
+        m_filter.setPolymerTypes(types == MonomerDbPolymerType::NONE ? m_allowed
+                                                                     : types);
+    }
     m_ui->monomer_db_table->setMutationMode(m_mutation_mode);
     // Don't keep highlighting the row that was current when the popup last
     // closed. If the model has a row selected, refiltering makes it current
@@ -460,10 +490,64 @@ void MonomerDatabasePopup::openPopup()
     show_popup_next_to_widget(this, m_anchor);
 }
 
+bool MonomerDatabasePopup::eventFilter(QObject* watched, QEvent* event)
+{
+    auto* table = m_ui->monomer_db_table;
+    if (event->type() != QEvent::ToolTip || watched != table->viewport()) {
+        return SketcherViewWithWasmOutlineFix::eventFilter(watched, event);
+    }
+    auto* help = static_cast<QHelpEvent*>(event);
+    const auto index = table->indexAt(help->pos());
+    if (index.isValid() &&
+        (m_ui->monomer_db_image_frame->isHidden() ||
+         m_preview_monomer != m_table_model->getMonomerID(index.row()))) {
+        const auto& smiles = m_table_model->getMonomerInfo(index.row()).smiles;
+        if (smiles) {
+            auto picture = get_structure_picture(*smiles);
+            if (!picture.isNull()) {
+                auto image = ScaledPictureLabel::renderPicture(
+                    picture, PREVIEW_SIZE, 1.0);
+                QBuffer buffer;
+                buffer.open(QIODevice::WriteOnly);
+                image.save(&buffer, "PNG");
+                const auto html =
+                    QString("<img src='data:image/png;base64,%1'>")
+                        .arg(QString::fromLatin1(buffer.data().toBase64()));
+                QToolTip::showText(help->globalPos(), html, table->viewport(),
+                                   table->visualRect(index));
+                return true;
+            }
+        }
+    }
+    QToolTip::hideText();
+    event->ignore();
+    return true;
+}
+
+void MonomerDatabasePopup::setCompact(bool compact)
+{
+    auto* frame = m_ui->monomer_db_image_frame;
+    if (frame->isHidden() == compact) {
+        return;
+    }
+    frame->setHidden(compact);
+    auto* description = m_ui->monomer_db_description_lbl;
+    auto* grid = m_ui->body_layout;
+    grid->removeWidget(description);
+    grid->addWidget(description, compact ? 1 : 0, compact ? 0 : 1);
+    description->setAlignment(Qt::AlignVCenter |
+                              (compact ? Qt::AlignRight : Qt::AlignLeft));
+}
+
 void MonomerDatabasePopup::updateGeometryToFit(const QRect& anchor_rect,
                                                const QRect& bounds)
 {
     ensurePolished();
+    layout()->activate();
+    if (m_normal_min_width == 0) {
+        m_normal_min_width = minimumSizeHint().width();
+    }
+    setCompact(bounds.width() < m_normal_min_width);
     layout()->activate();
     const auto full_size = sizeHint();
     const auto minimum_size = minimumSizeHint();
@@ -496,6 +580,10 @@ void MonomerDatabasePopup::hideEvent(QHideEvent* event)
     // The filter popup is a separate window, so it doesn't hide with this one
     m_filter_popup->hide();
     m_page_at_close = m_model->getMonomerToolType();
+    if (m_drawing_filter) {
+        m_filter = *m_drawing_filter;
+        m_drawing_filter.reset();
+    }
     for (const auto& connection : m_screen_connections) {
         disconnect(connection);
     }
@@ -553,7 +641,8 @@ void MonomerDatabasePopup::onModelSelectionChanged()
     // The mode is fixed while the popup is open. The scene may re-emit
     // selectionChanged without the selection changing (e.g. while rebuilding
     // items after a mutation), so only close if the mode would change.
-    if (isVisible() && m_model->hasActiveSelection() != m_mutation_mode) {
+    if (isVisible() && (m_model->hasActiveSelection() != m_mutation_mode ||
+                        getAllowedTypes() != m_allowed)) {
         hide();
     }
 }

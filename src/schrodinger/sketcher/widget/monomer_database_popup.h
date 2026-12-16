@@ -191,6 +191,10 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
      */
     bool canOpen() const;
 
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void setCompact(bool compact);
+    MonomerDbPolymerType getAllowedTypes() const;
+
     /**
      * Clear the search text without updating the table
      */
@@ -316,6 +320,9 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
     // has
     std::optional<MonomerToolType> m_page_at_close;
     bool m_mutation_mode = false;
+    std::optional<MonomerDatabaseFilter> m_drawing_filter;
+    MonomerDbPolymerType m_allowed = MonomerDbPolymerType::ALL;
+    int m_normal_min_width = 0;
     // whether the table is being updated programmatically, during which
     // selection changes must not choose a monomer
     bool m_updating_table = false;
