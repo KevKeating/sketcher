@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import {
   center,
   clickWidget,
+  expectToolSet,
   isSketcherEmpty,
-  isWidgetVisible,
   mouseClick,
   openSketcher,
   redo,
@@ -25,12 +25,6 @@ async function expectWorkspace(page, empty, hasReactionObject = !empty) {
     .poll(async () => (await widgetState(page, 'monomeric_btn')).enabled)
     .toBe(!hasReactionObject);
   expect((await widgetState(page, 'atomistic_btn')).enabled).toBe(true);
-}
-
-async function expectToolSet(page, monomeric) {
-  await expect.poll(async () => (await widgetState(page, 'monomeric_btn')).checked).toBe(monomeric);
-  expect((await widgetState(page, 'atomistic_btn')).checked).toBe(!monomeric);
-  await expect.poll(() => isWidgetVisible(page, 'amino_monomer_btn')).toBe(monomeric);
 }
 
 // SKETCH-2925: reaction arrows and plus signs aren't allowed in monomeric
