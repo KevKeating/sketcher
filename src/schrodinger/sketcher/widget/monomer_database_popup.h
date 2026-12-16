@@ -14,6 +14,7 @@
 #include "schrodinger/sketcher/model/monomer_database_filter.h"
 #include "schrodinger/sketcher/widget/sketcher_view_with_wasm_outline_fix.h"
 
+class QMenu;
 class QModelIndex;
 class QRect;
 class QTimer;
@@ -29,6 +30,13 @@ namespace sketcher
 {
 
 enum class MonomerToolType;
+enum class MonomerType;
+
+/**
+ * Check the component type as well as the polymer for a menu mutation.
+ */
+bool matches_mutation_type(const rdkit_extensions::MonomerInfo& info,
+                           MonomerType type);
 class MonomerDatabaseFilterPopup;
 class MonomerDatabaseTableModel;
 class SketcherModel;
@@ -77,7 +85,8 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
   public:
     /**
      * @param model The model to read the tool state, side bar page and canvas
-     * selection from. It must outlive the popup.
+     * selection from. It must outlive the popup. Pass null for both model
+     * and anchor when embedding in a menu.
      * @param anchor The widget that the popup is always shown next to, i.e. the
      * side bar's monomer database button, however the popup is opened
      * @param parent The parent widget, which is also used as the parent of the
@@ -86,6 +95,12 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
     MonomerDatabasePopup(const SketcherModel* model, QWidget* anchor,
                          QWidget* parent = nullptr);
     ~MonomerDatabasePopup();
+
+    /**
+     * Prepare a titleless mutation browser for the menu's widget action.
+     */
+    void prepareForMenu(const MonomerDatabaseFilter& filter, MonomerType type,
+                        QMenu* menu);
 
     /**
      * Show the popup next to the anchor given at construction. If this is the
@@ -177,6 +192,11 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
      */
     void monomerChosen(const rdkit_extensions::MonomerID& monomer);
 
+    /**
+     * The menu must close before opening the database file chooser.
+     */
+    void loadRequested();
+
   protected:
     /**
      * Overridden QWidget method: record the page at close, however the popup
@@ -193,6 +213,11 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
 
     bool eventFilter(QObject* watched, QEvent* event) override;
     void setCompact(bool compact);
+    void prepareTable();
+    void fitMenu(QMenu* menu);
+    void watchScreen(QScreen* screen);
+    void adaptLayout(int width);
+    std::optional<MonomerType> m_target_type;
     MonomerDbPolymerType getAllowedTypes() const;
 
     /**
