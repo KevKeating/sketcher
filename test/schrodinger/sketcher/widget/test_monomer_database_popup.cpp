@@ -1478,15 +1478,20 @@ BOOST_AUTO_TEST_CASE(bounds)
         const auto pos = table->visualRect(index).center();
         QHelpEvent event(QEvent::ToolTip, pos, viewport->mapToGlobal(pos));
         QApplication::sendEvent(viewport, &event);
-        return event.isAccepted() && QToolTip::text().contains("image/png");
+        return event.isAccepted() ? QToolTip::text() : QString();
     };
-    BOOST_TEST(!tooltip("pepA"));
-    BOOST_TEST(tooltip("pepX"));
+    BOOST_TEST(tooltip("pepA").isEmpty());
+    const auto pep_x_tooltip = tooltip("pepX");
+    BOOST_TEST(pep_x_tooltip.contains("image/png"));
+    BOOST_TEST(pep_x_tooltip.endsWith("<br>pepX: Peptide without analog</p>"));
     const QRect live_design(0, 0, 510, 520);
     popup->updateGeometryToFit(anchor, live_design);
     BOOST_TEST(live_design.contains(popup->geometry()));
     BOOST_TEST(!preview->isVisible());
-    BOOST_TEST(tooltip("pepA"));
+    const auto pep_a_tooltip = tooltip("pepA");
+    BOOST_TEST(pep_a_tooltip.contains("image/png"));
+    BOOST_TEST(pep_a_tooltip.endsWith(
+        "<br>pepA: Peptide alanine analog (A analog)</p>"));
     BOOST_TEST(get_preview_symbol(*popup) == "pepA");
     QToolTip::hideText();
     auto* description = popup->findChild<QLabel*>("monomer_db_description_lbl");

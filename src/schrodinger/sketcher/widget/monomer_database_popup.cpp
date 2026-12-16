@@ -27,6 +27,7 @@
 #include "schrodinger/sketcher/dialog/file_import_export.h"
 #include "schrodinger/sketcher/image_generation.h"
 #include "schrodinger/sketcher/model/sketcher_model.h"
+#include "schrodinger/sketcher/molviewer/abstract_monomer_item.h"
 #include "schrodinger/sketcher/rdkit/mol_update.h"
 #include "schrodinger/sketcher/rdkit/monomeric.h"
 #include "schrodinger/sketcher/sketcher_css_style.h"
@@ -564,9 +565,9 @@ bool MonomerDatabasePopup::eventFilter(QObject* watched, QEvent* event)
     if (index.isValid() &&
         (m_ui->monomer_db_image_frame->isHidden() ||
          m_preview_monomer != m_table_model->getMonomerID(index.row()))) {
-        const auto& smiles = m_table_model->getMonomerInfo(index.row()).smiles;
-        if (smiles) {
-            auto picture = get_structure_picture(*smiles);
+        const auto& info = m_table_model->getMonomerInfo(index.row());
+        if (info.smiles) {
+            auto picture = get_structure_picture(*info.smiles);
             if (!picture.isNull()) {
                 auto image = ScaledPictureLabel::renderPicture(
                     picture, PREVIEW_SIZE, 1.0);
@@ -574,8 +575,12 @@ bool MonomerDatabasePopup::eventFilter(QObject* watched, QEvent* event)
                 buffer.open(QIODevice::WriteOnly);
                 image.save(&buffer, "PNG");
                 const auto html =
-                    QString("<img src='data:image/png;base64,%1'>")
-                        .arg(QString::fromLatin1(buffer.data().toBase64()));
+                    QString("<p align='center'>"
+                            "<img src='data:image/png;base64,%1'>"
+                            "<br>%2</p>")
+                        .arg(
+                            QString::fromLatin1(buffer.data().toBase64()),
+                            get_monomer_db_tool_tip_text(info).toHtmlEscaped());
                 QToolTip::showText(help->globalPos(), html, table->viewport(),
                                    table->visualRect(index));
                 return true;
