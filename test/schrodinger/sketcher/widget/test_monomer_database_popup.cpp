@@ -1499,6 +1499,7 @@ BOOST_AUTO_TEST_CASE(bounds)
     BOOST_CHECK(description->alignment().testFlag(Qt::AlignRight));
     popup->updateGeometryToFit(anchor, bounds);
     BOOST_TEST(preview->isVisible());
+    BOOST_TEST(tooltip("pepA").isEmpty());
 
     // an area smaller than the minimum layout keeps the top-left corner inside
     // it, with the overflow to the right and bottom

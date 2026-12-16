@@ -194,16 +194,6 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
     bool canOpen() const;
 
     /**
-     * Handle tooltip requests from the monomer table's viewport. The popup
-     * checks the hovered row against its structure preview so it can show the
-     * structure on demand when that row's structure is absent from the pane.
-     * @param watched The object receiving the event
-     * @param event The event being delivered
-     * @return Whether the event was handled
-     */
-    bool eventFilter(QObject* watched, QEvent* event) override;
-
-    /**
      * Switch between the normal layout and a compact layout that hides the
      * structure preview, moves the filter description above the table, and
      * shows row structures in tooltips. Compact mode is typically only needed
@@ -327,6 +317,11 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
      * update renders the preview row again
      */
     void clearPreview();
+
+    /**
+     * Tell the table which tooltip would duplicate the structure preview.
+     */
+    void syncVisiblePreview();
 
     std::unique_ptr<Ui::MonomerDatabasePopup> m_ui;
     const SketcherModel* m_model;
