@@ -1252,6 +1252,122 @@ BOOST_AUTO_TEST_CASE(test_toggle_molecule_representation)
     BOOST_TEST(get_mol_text(&model, Format::SMILES) == smiles);
 }
 
+// Compare every coordinate exactly, including the absolute position.
+static void check_layout(const MolModel& model,
+                         const RDGeom::POINT3D_VECT& expected)
+{
+    const auto& positions = model.getMol()->getConformer().getPositions();
+    BOOST_REQUIRE_EQUAL(positions.size(), expected.size());
+    for (size_t i = 0; i < positions.size(); ++i) {
+        BOOST_TEST(positions[i].x == expected[i].x);
+        BOOST_TEST(positions[i].y == expected[i].y);
+        BOOST_TEST(positions[i].z == expected[i].z);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(test_independent_representation_layouts)
+{
+    QUndoStack history;
+    MolModel model(&history);
+    const auto helm = get_peptide_helm("AGL");
+    import_mol_text(&model, helm);
+    model.translateByVector({17.0, 3.0, 0.0},
+                            {model.getMol()->getAtomWithIdx(1)});
+    const auto monomers = model.getMol()->getConformer().getPositions();
+    model.toggleMoleculeRepresentation();
+    model.translateByVector({-12.0, 1.5, 0.0});
+    const auto atoms = model.getMol()->getConformer().getPositions();
+    for (int i = 0; i < 2; ++i) {
+        model.toggleMoleculeRepresentation();
+        BOOST_TEST(get_mol_text(&model, Format::HELM) == helm);
+        check_layout(model, monomers);
+        model.toggleMoleculeRepresentation();
+        check_layout(model, atoms);
+    }
+    model.regenerateCoordinates();
+    model.toggleMoleculeRepresentation();
+    check_layout(model, monomers);
+}
+
+BOOST_AUTO_TEST_CASE(test_representation_cache_history)
+{
+    QUndoStack history;
+    MolModel model(&history);
+    const auto smiles = get_atomistic_smiles(get_peptide_helm("AG"));
+    import_mol_text(&model, smiles);
+    model.translateByVector({42.0, -9.0, 0.0});
+    const auto atoms = model.getMol()->getConformer().getPositions();
+    model.toggleMoleculeRepresentation();
+    model.translateByVector({1.0, 2.0, 0.0});
+    const auto monomers = model.getMol()->getConformer().getPositions();
+    model.toggleMoleculeRepresentation();
+    check_layout(model, atoms);
+    history.undo();
+    history.redo();
+    model.toggleMoleculeRepresentation();
+    check_layout(model, monomers);
+
+    model.mutateMonomers({model.getMol()->getAtomWithIdx(0)}, "C",
+                         MonomerType::PEPTIDE);
+    model.toggleMoleculeRepresentation();
+    BOOST_TEST(get_mol_text(&model, Format::SMILES) ==
+               get_atomistic_smiles(get_peptide_helm("CG")));
+    history.undo();
+    history.undo();
+    model.clear();
+    history.undo();
+    model.toggleMoleculeRepresentation();
+    check_layout(model, atoms);
+
+    // Reimporting the same molecule after clearing must start a new pair.
+    model.toggleMoleculeRepresentation();
+    model.clear();
+    import_mol_text(&model, get_peptide_helm("AG"));
+    model.toggleMoleculeRepresentation();
+    BOOST_TEST(model.getMol()->getConformer().getAtomPos(0).x != atoms[0].x);
+}
+
+BOOST_AUTO_TEST_CASE(test_representation_cache_stereo_change)
+{
+    QUndoStack history;
+    MolModel model(&history);
+    import_mol_text(&model, get_peptide_helm("AG"));
+    model.translateByVector({21.0, 0.0, 0.0});
+    const auto original_x = model.getMol()->getConformer().getAtomPos(0).x;
+    model.toggleMoleculeRepresentation();
+    const auto before = get_mol_text(&model, Format::SMILES);
+    // Mirror the coordinates without reversing wedges, changing chirality.
+    const auto* mol = model.getMol();
+    for (auto atom : mol->atoms()) {
+        const auto x = mol->getConformer().getAtomPos(atom->getIdx()).x;
+        model.translateByVector({-2.0 * x, 0.0, 0.0}, {atom});
+    }
+    const auto mirrored = get_mol_text(&model, Format::SMILES);
+    BOOST_REQUIRE(mirrored != before);
+    model.toggleMoleculeRepresentation();
+    BOOST_TEST(model.getMol()->getConformer().getAtomPos(0).x != original_x);
+    BOOST_TEST(get_mol_text(&model, Format::SMILES) == mirrored);
+}
+
+BOOST_AUTO_TEST_CASE(test_representation_cache_atom_edits)
+{
+    QUndoStack history;
+    MolModel model(&history);
+    import_mol_text(&model, get_peptide_helm("AG"));
+    model.translateByVector({15.0, 8.0, 0.0});
+    const auto monomers = model.getMol()->getConformer().getPositions();
+    model.toggleMoleculeRepresentation();
+    const auto index = model.getMol()->getNumAtoms();
+    model.addAtom(Element::C, {20.0, 0.0, 0.0});
+    model.remove({model.getMol()->getAtomWithIdx(index)}, {}, {}, {}, {});
+    model.toggleMoleculeRepresentation();
+    check_layout(model, monomers);
+    model.toggleMoleculeRepresentation();
+    model.addAtom(Element::C, {20.0, 0.0, 0.0});
+    model.toggleMoleculeRepresentation();
+    BOOST_TEST(model.getMol()->getNumAtoms() == 3);
+}
+
 const std::string ALL_AMINO_ACIDS = "ACDEFGHIKLMNPQRSTVWY";
 
 // HELM, number of atoms, number of stereocenters. These are converted to

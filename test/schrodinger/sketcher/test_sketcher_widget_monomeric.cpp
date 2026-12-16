@@ -251,6 +251,7 @@ BOOST_AUTO_TEST_CASE(test_sidebar_conversion_history)
     tools->setValue(ModelKey::DRAW_TOOL, DrawTool::ATOM);
     sk.addFromString("PEPTIDE1{A.G}|PEPTIDE2{C}$$$$V2.0", Format::HELM);
     const auto smiles = sk.getString(Format::SMILES);
+    model->translateByVector({13.0, -4.0, 0.0});
     const auto original = model->getMol()->getConformer().getAtomPos(0);
     auto check = [&](bool monomeric) {
         BOOST_TEST(model->isMonomeric() == monomeric);
@@ -271,6 +272,9 @@ BOOST_AUTO_TEST_CASE(test_sidebar_conversion_history)
         BOOST_REQUIRE(mol->getNumAtoms() >= 3);
         BOOST_TEST((mol->getNumAtoms() == 3) == monomeric);
         const auto& conf = mol->getConformer();
+        if (monomeric) {
+            BOOST_TEST((conf.getAtomPos(0) - original).length() == 0.0);
+        }
         BOOST_TEST((conf.getAtomPos(0) - conf.getAtomPos(1)).length() > 0.0);
     };
     check(true);
@@ -284,9 +288,6 @@ BOOST_AUTO_TEST_CASE(test_sidebar_conversion_history)
     check(false);
     history->undo();
     BOOST_TEST(model->getSelectedAtoms().size() == 3);
-    BOOST_TEST(
-        (model->getMol()->getConformer().getAtomPos(0) - original).length() ==
-        0.0);
     check(true);
     history->redo();
     check(false);
