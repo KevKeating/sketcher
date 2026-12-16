@@ -199,6 +199,10 @@ BOOST_AUTO_TEST_CASE(database_choices)
         BOOST_TEST(browser->isMutationMode());
         BOOST_TEST(
             !browser->findChild<QWidget*>("monomer_db_title_bar")->isVisible());
+        auto* structure_frame =
+            browser->findChild<QWidget*>("monomer_db_image_frame");
+        BOOST_REQUIRE(structure_frame);
+        BOOST_TEST(structure_frame->isHidden());
         BOOST_TEST(browser->getFilter().getSpecificNaturalAnalog() == "A");
         auto* table = get_monomer_db_table(*browser);
         BOOST_CHECK(!find_monomer_db_row(*table, "am"));

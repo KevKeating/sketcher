@@ -97,7 +97,8 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
     ~MonomerDatabasePopup();
 
     /**
-     * Prepare a titleless mutation browser for the menu's widget action.
+     * Prepare a titleless, compact mutation browser for the menu's widget
+     * action.
      */
     void prepareForMenu(const MonomerDatabaseFilter& filter, MonomerType type,
                         QMenu* menu);
@@ -216,8 +217,8 @@ class SKETCHER_API MonomerDatabasePopup : public SketcherViewWithWasmOutlineFix
     /**
      * Switch between the normal layout and a compact layout that hides the
      * structure preview, moves the filter description above the table, and
-     * shows row structures in tooltips. Compact mode is typically only needed
-     * on WASM builds when the WASM canvas is very narrow.
+     * shows row structures in tooltips. Menus always use compact mode. An
+     * anchored popup uses it when the normal layout is too wide.
      * @param compact Whether to use the compact layout
      */
     void setCompact(bool compact);

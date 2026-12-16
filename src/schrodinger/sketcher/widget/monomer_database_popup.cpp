@@ -491,7 +491,9 @@ void MonomerDatabasePopup::fitMenu(QMenu* menu)
     const auto available =
         bounds.size() - 2 * QSize(frame + metric(QStyle::PM_MenuHMargin),
                                   frame + metric(QStyle::PM_MenuVMargin));
-    adaptLayout(available.width());
+    ensurePolished();
+    setCompact(true);
+    layout()->activate();
     setFixedSize(sizeHint().boundedTo(available).expandedTo(minimumSizeHint()));
     if (menu->isVisible()) {
         menu->adjustSize();
