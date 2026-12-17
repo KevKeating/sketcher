@@ -2801,12 +2801,18 @@ void MolModel::addAtomChainCommandFunc(
         unsigned int atom_index =
             m_mol.addAtom(atom, /* updateLabel = */ false);
         atom = m_mol.getAtomWithIdx(atom_index);
-        auto atom_tag = m_next_atom_tag++;
-        setTagForAtom(atom, atom_tag);
+        setTagForAtom(atom, m_next_atom_tag++);
         m_mol.getConformer().setAtomPos(atom_index, cur_coords);
 
         if (prev_atom != nullptr) {
-            addBondCommandFunc(getTagForAtom(prev_atom), atom_tag, create_bond);
+            auto bond_shared = create_bond();
+            auto* bond = bond_shared.get();
+            bond->setOwningMol(m_mol);
+            bond->setBeginAtom(prev_atom);
+            bond->setEndAtom(atom);
+            unsigned int bond_index = m_mol.addBond(bond) - 1;
+            bond = m_mol.getBondWithIdx(bond_index);
+            setTagForBond(bond, m_next_bond_tag++);
         }
         prev_atom = atom;
     }
