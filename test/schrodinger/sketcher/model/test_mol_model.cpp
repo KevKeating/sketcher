@@ -750,13 +750,67 @@ BOOST_AUTO_TEST_CASE(test_addBond)
     BOOST_TEST(bond->getBondDir() == RDKit::Bond::BondDir::BEGINDASH);
 }
 
+/**
+ * Add a carbon bonded to the specified atom, either by adding a new bonded atom
+ * or by adding an unbonded atom and then bonding it to the specified atom.
+ * @param offset The position of the new atom relative to the specified atom
+ * @return the index of the new atom
+ */
+static unsigned int
+add_carbon_bonded_to(MolModel& model, const unsigned int atom_idx,
+                     const bool use_existing_atom,
+                     const RDGeom::Point3D& offset = RDGeom::Point3D(1.5, 0, 0))
+{
+    const auto* mol = model.getMol();
+    const auto new_atom_idx = mol->getNumAtoms();
+    const auto new_position = mol->getConformer().getAtomPos(atom_idx) + offset;
+    if (use_existing_atom) {
+        model.addAtom(Element::C, new_position);
+        model.addBond(mol->getAtomWithIdx(new_atom_idx),
+                      mol->getAtomWithIdx(atom_idx), RDKit::Bond::SINGLE);
+    } else {
+        model.addAtom(Element::C, new_position, mol->getAtomWithIdx(atom_idx));
+    }
+    BOOST_REQUIRE(mol->getBondBetweenAtoms(atom_idx, new_atom_idx));
+    return new_atom_idx;
+}
+
+/**
+ * Proline, written as SMILES and as a molblock with a wedged stereocenter.
+ * Both the SMILES and molblock parsers give the stereocenter a fixed H count.
+ */
+static const std::vector<std::string> proline_inputs{"O=C(O)[C@@H]1CCCN1",
+                                                     R"(
+     RDKit          2D
+
+  8  8  0  0  0  0  0  0  0  0999 V2000
+    2.2975   -1.2990    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    1.5475   -0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    2.2975    1.2990    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    0.0475   -0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.8342    1.2135    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -2.2608    0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -2.2608   -0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.8342   -1.2135    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0
+  1  2  2  0
+  2  3  1  0
+  4  2  1  1
+  4  5  1  0
+  5  6  1  0
+  6  7  1  0
+  7  8  1  0
+  8  4  1  0
+M  END
+)"};
+
 BOOST_DATA_TEST_CASE(test_single_bond_replaces_bracket_h_on_carbon,
-                     boost::unit_test::data::make({false, true}),
-                     use_existing_atom)
+                     boost::unit_test::data::make(proline_inputs) *
+                         boost::unit_test::data::make({false, true}),
+                     text, use_existing_atom)
 {
     QUndoStack undo_stack;
     TestMolModel model(&undo_stack);
-    add_text_to_mol_model(model, "O=C(O)[C@@H]1CCCN1");
+    add_text_to_mol_model(model, text);
     const auto* mol = model.getMol();
     const unsigned int center_idx = 3;
     const auto* center = mol->getAtomWithIdx(center_idx);
@@ -765,22 +819,12 @@ BOOST_DATA_TEST_CASE(test_single_bond_replaces_bracket_h_on_carbon,
     BOOST_REQUIRE_EQUAL(center->getNumImplicitHs(), 1);
     BOOST_TEST(center->getNumExplicitHs() == 0);
 
-    const auto new_atom_idx = mol->getNumAtoms();
-    const auto new_position =
-        mol->getConformer().getAtomPos(center_idx) + RDGeom::Point3D(1.5, 0, 0);
-    if (use_existing_atom) {
-        model.addAtom(Element::C, new_position);
-        model.addBond(mol->getAtomWithIdx(new_atom_idx),
-                      mol->getAtomWithIdx(center_idx), RDKit::Bond::SINGLE);
-    } else {
-        model.addAtom(Element::C, new_position, center);
-    }
-
+    add_carbon_bonded_to(model, center_idx, use_existing_atom);
     center = mol->getAtomWithIdx(center_idx);
-    BOOST_REQUIRE(mol->getBondBetweenAtoms(center_idx, new_atom_idx));
     BOOST_TEST(center->getDegree() == 4);
     BOOST_TEST(center->getTotalNumHs() == 0);
     BOOST_TEST(!center->hasValenceViolation());
+    BOOST_CHECK(center->getChiralTag() != RDKit::Atom::CHI_UNSPECIFIED);
 
     undo_stack.undo();
     center = mol->getAtomWithIdx(center_idx);
@@ -848,31 +892,6 @@ BOOST_AUTO_TEST_CASE(test_remove_explicit_h_at_stereocenter)
     const auto* carbon = mol->getAtomWithIdx(1);
     BOOST_TEST(carbon->getNumImplicitHs() == 1);
     BOOST_TEST(carbon->getNumExplicitHs() == 0);
-}
-
-/**
- * Add a carbon bonded to the specified atom, either by adding a new bonded atom
- * or by adding an unbonded atom and then bonding it to the specified atom.
- * @param offset The position of the new atom relative to the specified atom
- * @return the index of the new atom
- */
-static unsigned int
-add_carbon_bonded_to(MolModel& model, const unsigned int atom_idx,
-                     const bool use_existing_atom,
-                     const RDGeom::Point3D& offset = RDGeom::Point3D(1.5, 0, 0))
-{
-    const auto* mol = model.getMol();
-    const auto new_atom_idx = mol->getNumAtoms();
-    const auto new_position = mol->getConformer().getAtomPos(atom_idx) + offset;
-    if (use_existing_atom) {
-        model.addAtom(Element::C, new_position);
-        model.addBond(mol->getAtomWithIdx(new_atom_idx),
-                      mol->getAtomWithIdx(atom_idx), RDKit::Bond::SINGLE);
-    } else {
-        model.addAtom(Element::C, new_position, mol->getAtomWithIdx(atom_idx));
-    }
-    BOOST_REQUIRE(mol->getBondBetweenAtoms(atom_idx, new_atom_idx));
-    return new_atom_idx;
 }
 
 static const std::vector<std::tuple<std::string, unsigned int>>

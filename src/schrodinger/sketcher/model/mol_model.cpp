@@ -608,7 +608,7 @@ void MolModel::releaseFixedHsCausingNewValenceViolations(
         }
         atom->updatePropertyCache(/* strict = */ false);
         if (atom->hasValenceViolation()) {
-            release_h_count_causing_valence_violation(*atom);
+            rdkit_extensions::release_h_count_causing_valence_violation(*atom);
         }
     }
 }
@@ -3390,8 +3390,6 @@ void MolModel::removeExplicitHsCommandFunc(
     } else {
         rdkit_extensions::removeHs(m_mol, get_atom_indices(atoms));
     }
-    // RDKit can leave a fixed H count on a chiral atom after removing its H.
-    make_redundant_h_counts_implicit(m_mol);
 
     // deselect any atoms and bonds that were removed
     std::unordered_set<AtomTag> new_atom_selection;

@@ -95,7 +95,7 @@ M  END
 /**
  * Note that [nH] intentionally keeps its fixed H count on import. If an edit
  * later gives it a valence violation, MolModel releases the H using
- * release_h_count_causing_valence_violation.
+ * rdkit_extensions::release_h_count_causing_valence_violation.
  */
 BOOST_DATA_TEST_CASE(test_prepare_mol_preserves_explicit_h_counts,
                      bdata::make({"[nH]1cccc1", "[nH+]1ccccc1", "[CH3]",
@@ -136,84 +136,6 @@ BOOST_AUTO_TEST_CASE(test_prepare_mol_preserves_h_query)
     BOOST_REQUIRE(atom->hasQuery());
     BOOST_REQUIRE_EQUAL(atom->getNumExplicitHs(), 3);
     prepare_mol(*mol);
-    BOOST_TEST(atom->getNumExplicitHs() == 3);
-    BOOST_TEST(atom->getNoImplicit());
-}
-
-/**
- * Parse the text, then bond a new carbon to the specified atom
- * @return the parsed molecule
- */
-static boost::shared_ptr<RDKit::RWMol> get_mol_with_new_bond(
-    const std::string& text, const unsigned int atom_idx,
-    const rdkit_extensions::Format format = rdkit_extensions::Format::SMILES)
-{
-    auto mol = rdkit_extensions::to_rdkit(text, format);
-    const auto new_atom_idx = mol->addAtom(new RDKit::Atom(6), false, true);
-    mol->addBond(atom_idx, new_atom_idx, RDKit::Bond::SINGLE);
-    mol->updatePropertyCache(/* strict = */ false);
-    return mol;
-}
-
-BOOST_AUTO_TEST_CASE(test_release_h_count_aromatic_nh)
-{
-    auto mol = get_mol_with_new_bond("[nH]1cccc1", 0);
-    auto* atom = mol->getAtomWithIdx(0);
-    BOOST_REQUIRE(atom->hasValenceViolation());
-    release_h_count_causing_valence_violation(*atom);
-    BOOST_TEST(atom->getTotalNumHs() == 0);
-    BOOST_TEST(atom->getIsAromatic());
-    BOOST_TEST(atom->getNoImplicit());
-    BOOST_TEST(!atom->hasValenceViolation());
-}
-
-BOOST_AUTO_TEST_CASE(test_release_h_count_hypervalent)
-{
-    auto mol = get_mol_with_new_bond("C[PH4]", 1);
-    auto* atom = mol->getAtomWithIdx(1);
-    BOOST_REQUIRE(atom->hasValenceViolation());
-    release_h_count_causing_valence_violation(*atom);
-    BOOST_TEST(atom->getNumExplicitHs() == 3);
-    BOOST_TEST(atom->getNoImplicit());
-    BOOST_TEST(!atom->hasValenceViolation());
-}
-
-BOOST_AUTO_TEST_CASE(test_release_h_count_makes_remaining_count_implicit)
-{
-    auto mol = get_mol_with_new_bond("C[NH]C", 1);
-    auto* atom = mol->getAtomWithIdx(1);
-    BOOST_REQUIRE_EQUAL(atom->getNumExplicitHs(), 1);
-    BOOST_REQUIRE(atom->hasValenceViolation());
-    release_h_count_causing_valence_violation(*atom);
-    BOOST_TEST(atom->getTotalNumHs() == 0);
-    BOOST_TEST(!atom->getNoImplicit());
-    BOOST_TEST(!atom->hasValenceViolation());
-
-    // Since RDKit now infers the H count, removing the new bond restores the H
-    mol->removeBond(1, 3);
-    mol->updatePropertyCache(/* strict = */ false);
-    BOOST_TEST(atom->getTotalNumHs() == 1);
-}
-
-BOOST_AUTO_TEST_CASE(test_release_h_count_restores_hs_that_are_not_the_cause)
-{
-    auto mol = get_mol_with_new_bond("C[CH](C)(C)C", 1);
-    auto* atom = mol->getAtomWithIdx(1);
-    BOOST_REQUIRE_EQUAL(atom->getDegree(), 5);
-    BOOST_REQUIRE(atom->hasValenceViolation());
-    release_h_count_causing_valence_violation(*atom);
-    BOOST_TEST(atom->getNumExplicitHs() == 1);
-    BOOST_TEST(atom->getNoImplicit());
-    BOOST_TEST(atom->hasValenceViolation());
-}
-
-BOOST_AUTO_TEST_CASE(test_release_h_count_ignores_queries)
-{
-    auto mol =
-        get_mol_with_new_bond("[CH3]C", 0, rdkit_extensions::Format::SMARTS);
-    auto* atom = mol->getAtomWithIdx(0);
-    BOOST_REQUIRE(atom->hasQuery());
-    release_h_count_causing_valence_violation(*atom);
     BOOST_TEST(atom->getNumExplicitHs() == 3);
     BOOST_TEST(atom->getNoImplicit());
 }

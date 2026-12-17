@@ -18,7 +18,6 @@
 #include "schrodinger/sketcher/rdkit/sgroup.h"
 #include "schrodinger/rdkit_extensions/stereochemistry.h"
 #include "schrodinger/rdkit_extensions/constants.h"
-#include "schrodinger/sketcher/model/sketcher_model.h"
 #include "schrodinger/sketcher/rdkit/atom_properties.h"
 
 #include <boost/format.hpp>
@@ -342,86 +341,13 @@ static void mark_input_crossed_double_bonds(RDKit::ROMol& mol)
 }
 
 /**
- * Let RDKit infer the atom's H count from valence if it would infer the
- * atom's current total H count. Otherwise, leave the atom unchanged. Note that
- * this also applies to an atom with no explicit Hs that disallows implicit Hs.
- */
-static void make_h_count_implicit_if_redundant(RDKit::Atom& atom)
-{
-    if (atom.getAtomicNum() <= 1 || atom.hasQuery() ||
-        atom.getNumRadicalElectrons() != 0) {
-        return;
-    }
-    // Aromatic heteroatoms can use H counts to specify protonation or
-    // distinguish tautomers, as in [nH] and [nH+], so they keep a fixed H
-    // count. If an edit leaves such an atom with too many Hs,
-    // release_h_count_causing_valence_violation removes the excess.
-    if (atom.getIsAromatic() &&
-        atom.getAtomicNum() != static_cast<int>(Element::C)) {
-        return;
-    }
-    auto bonds = atom.getOwningMol().atomBonds(&atom);
-    if (std::any_of(bonds.begin(), bonds.end(),
-                    [](const auto* bond) { return bond->hasQuery(); })) {
-        return;
-    }
-
-    // Bracket SMILES such as [C@@H] fix the H count. Let RDKit infer it for
-    // subsequent edits only if doing so preserves the current count.
-    const auto explicit_hs = atom.getNumExplicitHs();
-    const auto total_hs = atom.getTotalNumHs();
-    const bool no_implicit = atom.getNoImplicit();
-    atom.setNumExplicitHs(0);
-    atom.setNoImplicit(false);
-    atom.updatePropertyCache(/* strict = */ false);
-    if (atom.getNumImplicitHs() != total_hs) {
-        atom.setNumExplicitHs(explicit_hs);
-        atom.setNoImplicit(no_implicit);
-        atom.updatePropertyCache(/* strict = */ false);
-    }
-}
-
-void make_redundant_h_counts_implicit(RDKit::ROMol& mol)
-{
-    for (auto* atom : mol.atoms()) {
-        if (atom->getNumExplicitHs() != 0) {
-            make_h_count_implicit_if_redundant(*atom);
-        }
-    }
-}
-
-void release_h_count_causing_valence_violation(RDKit::Atom& atom)
-{
-    if (atom.hasQuery()) {
-        return;
-    }
-    const auto explicit_hs = atom.getNumExplicitHs();
-    const bool no_implicit = atom.getNoImplicit();
-    auto remaining_hs = explicit_hs;
-    while (remaining_hs > 0 && atom.hasValenceViolation()) {
-        atom.setNumExplicitHs(--remaining_hs);
-        atom.updatePropertyCache(/* strict = */ false);
-    }
-    if (atom.hasValenceViolation()) {
-        // The fixed Hs weren't the cause of the violation, so keep them
-        atom.setNumExplicitHs(explicit_hs);
-        atom.setNoImplicit(no_implicit);
-        atom.updatePropertyCache(/* strict = */ false);
-        return;
-    }
-    // If RDKit would infer the remaining count (e.g. a non-aromatic N that
-    // lost its only H), let it do so in case a later edit removes a bond
-    make_h_count_implicit_if_redundant(atom);
-}
-
-/**
  * Called once when a mol is first brought into the sketcher
  */
 void prepare_mol(RDKit::ROMol& mol)
 {
     // Make sure valences are available.
     mol.updatePropertyCache(false);
-    make_redundant_h_counts_implicit(mol);
+    rdkit_extensions::make_redundant_h_counts_implicit(mol);
 
     mark_input_crossed_double_bonds(mol);
 

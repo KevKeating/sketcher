@@ -1340,7 +1340,8 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
     /**
      * Remove fixed Hs from atoms that gained a valence violation during an
      * edit. Atoms that were removed or replaced during the edit are skipped.
-     * See release_h_count_causing_valence_violation for more information.
+     * See rdkit_extensions::release_h_count_causing_valence_violation for
+     * more information.
      *
      * @param atoms_before_edit The return value of getValidAtomsWithFixedHs
      * from before the edit
