@@ -762,7 +762,8 @@ BOOST_DATA_TEST_CASE(test_single_bond_replaces_bracket_h_on_carbon,
     const auto* center = mol->getAtomWithIdx(center_idx);
     const auto original_chiral_tag = center->getChiralTag();
     BOOST_REQUIRE(original_chiral_tag != RDKit::Atom::CHI_UNSPECIFIED);
-    BOOST_REQUIRE_EQUAL(center->getNumExplicitHs(), 1);
+    BOOST_REQUIRE_EQUAL(center->getNumImplicitHs(), 1);
+    BOOST_TEST(center->getNumExplicitHs() == 0);
 
     const auto new_atom_idx = mol->getNumAtoms();
     const auto new_position =
@@ -784,13 +785,69 @@ BOOST_DATA_TEST_CASE(test_single_bond_replaces_bracket_h_on_carbon,
     undo_stack.undo();
     center = mol->getAtomWithIdx(center_idx);
     BOOST_TEST(center->getDegree() == 3);
-    BOOST_TEST(center->getNumExplicitHs() == 1);
+    BOOST_TEST(center->getNumImplicitHs() == 1);
     BOOST_CHECK(center->getChiralTag() == original_chiral_tag);
 
     undo_stack.redo();
     center = mol->getAtomWithIdx(center_idx);
     BOOST_TEST(center->getTotalNumHs() == 0);
     BOOST_TEST(!center->hasValenceViolation());
+}
+
+static const std::vector<std::tuple<std::string, unsigned int>>
+    smiles_with_redundant_h_counts{{"C[CH2]C", 2}, {"C=[CH]C", 1},
+                                   {"C[NH2]", 2},  {"C[OH]", 1},
+                                   {"C[SH]", 1},   {"C[NH3+]", 3}};
+
+BOOST_DATA_TEST_CASE(
+    test_imported_h_count_tracks_new_bond,
+    boost::unit_test::data::make(smiles_with_redundant_h_counts), smiles,
+    initial_hs)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, smiles);
+    const auto* mol = model.getMol();
+    const auto* atom = mol->getAtomWithIdx(1);
+    BOOST_TEST(atom->getNumImplicitHs() == initial_hs);
+    BOOST_TEST(atom->getNumExplicitHs() == 0);
+
+    model.addAtom(Element::C, RDGeom::Point3D(0, 1.5, 0), atom);
+    atom = mol->getAtomWithIdx(1);
+    BOOST_TEST(atom->getTotalNumHs() == initial_hs - 1);
+    BOOST_TEST(!atom->hasValenceViolation());
+}
+
+BOOST_AUTO_TEST_CASE(test_imported_h_counts_track_bond_order_and_charge)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "C[CH2][NH2]");
+    const auto* mol = model.getMol();
+    model.mutateBonds({mol->getBondBetweenAtoms(0, 1)}, BondTool::DOUBLE);
+    const auto* carbon = mol->getAtomWithIdx(1);
+    BOOST_TEST(carbon->getTotalNumHs() == 1);
+    BOOST_TEST(!carbon->hasValenceViolation());
+
+    model.setAtomCharge(mol->getAtomWithIdx(2), -1);
+    const auto* nitrogen = mol->getAtomWithIdx(2);
+    BOOST_TEST(nitrogen->getTotalNumHs() == 1);
+    BOOST_TEST(!nitrogen->hasValenceViolation());
+}
+
+BOOST_AUTO_TEST_CASE(test_remove_explicit_h_at_stereocenter)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "F[C@H](Cl)Br");
+    const auto* mol = model.getMol();
+    model.updateExplicitHs(ExplicitHActions::ADD);
+    BOOST_REQUIRE_EQUAL(mol->getNumAtoms(), 5);
+    model.updateExplicitHs(ExplicitHActions::REMOVE);
+    BOOST_REQUIRE_EQUAL(mol->getNumAtoms(), 4);
+    const auto* carbon = mol->getAtomWithIdx(1);
+    BOOST_TEST(carbon->getNumImplicitHs() == 1);
+    BOOST_TEST(carbon->getNumExplicitHs() == 0);
 }
 
 BOOST_AUTO_TEST_CASE(test_addBond_query)

@@ -18,12 +18,19 @@ namespace sketcher
 {
 
 /**
- * Prepare an RDKit molecule for use in the sketcher, including generation
- * of 2D coordinates and certain updates dealing with stereochemistry.
+ * Prepare an RDKit molecule for editing by normalizing hydrogen counts,
+ * generating 2D coordinates and updating stereochemistry.
  *
  * @param mol The molecule to prepare for use in the sketcher
  */
 SKETCHER_API void prepare_mol(RDKit::ROMol& mol);
+
+/**
+ * Convert explicit H counts that RDKit can infer from valence to implicit Hs.
+ * Hydrogen atoms in the molecular graph are kept.
+ * @pre The molecule's property cache is up to date.
+ */
+void make_redundant_h_counts_implicit(RDKit::ROMol& mol);
 
 /**
  * Clear STEREOANY left behind when a selection excludes a wavy neighbor.

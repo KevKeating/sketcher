@@ -18,6 +18,7 @@
 #include "schrodinger/sketcher/rdkit/sgroup.h"
 #include "schrodinger/rdkit_extensions/stereochemistry.h"
 #include "schrodinger/rdkit_extensions/constants.h"
+#include "schrodinger/sketcher/model/sketcher_model.h"
 #include "schrodinger/sketcher/rdkit/atom_properties.h"
 
 #include <boost/format.hpp>
@@ -340,6 +341,41 @@ static void mark_input_crossed_double_bonds(RDKit::ROMol& mol)
     }
 }
 
+void make_redundant_h_counts_implicit(RDKit::ROMol& mol)
+{
+    for (auto* atom : mol.atoms()) {
+        const auto explicit_hs = atom->getNumExplicitHs();
+        if (explicit_hs == 0 || atom->getAtomicNum() <= 1 || atom->hasQuery() ||
+            atom->getNumRadicalElectrons() != 0) {
+            continue;
+        }
+        // Aromatic heteroatoms can use H counts to specify protonation or
+        // distinguish tautomers, as in [nH] and [nH+].
+        if (atom->getIsAromatic() &&
+            atom->getAtomicNum() != static_cast<int>(Element::C)) {
+            continue;
+        }
+        auto bonds = mol.atomBonds(atom);
+        if (std::any_of(bonds.begin(), bonds.end(),
+                        [](const auto* bond) { return bond->hasQuery(); })) {
+            continue;
+        }
+
+        // Bracket SMILES such as [C@@H] fix the H count. Let RDKit infer it
+        // for subsequent edits only if doing so preserves the input count.
+        const auto total_hs = atom->getTotalNumHs();
+        const bool no_implicit = atom->getNoImplicit();
+        atom->setNumExplicitHs(0);
+        atom->setNoImplicit(false);
+        atom->updatePropertyCache(/* strict = */ false);
+        if (atom->getNumImplicitHs() != total_hs) {
+            atom->setNumExplicitHs(explicit_hs);
+            atom->setNoImplicit(no_implicit);
+            atom->updatePropertyCache(/* strict = */ false);
+        }
+    }
+}
+
 /**
  * Called once when a mol is first brought into the sketcher
  */
@@ -347,6 +383,7 @@ void prepare_mol(RDKit::ROMol& mol)
 {
     // Make sure valences are available.
     mol.updatePropertyCache(false);
+    make_redundant_h_counts_implicit(mol);
 
     mark_input_crossed_double_bonds(mol);
 
