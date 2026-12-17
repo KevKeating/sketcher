@@ -2801,18 +2801,12 @@ void MolModel::addAtomChainCommandFunc(
         unsigned int atom_index =
             m_mol.addAtom(atom, /* updateLabel = */ false);
         atom = m_mol.getAtomWithIdx(atom_index);
-        setTagForAtom(atom, m_next_atom_tag++);
+        auto atom_tag = m_next_atom_tag++;
+        setTagForAtom(atom, atom_tag);
         m_mol.getConformer().setAtomPos(atom_index, cur_coords);
 
         if (prev_atom != nullptr) {
-            auto bond_shared = create_bond();
-            auto* bond = bond_shared.get();
-            bond->setOwningMol(m_mol);
-            bond->setBeginAtom(prev_atom);
-            bond->setEndAtom(atom);
-            unsigned int bond_index = m_mol.addBond(bond) - 1;
-            bond = m_mol.getBondWithIdx(bond_index);
-            setTagForBond(bond, m_next_bond_tag++);
+            addBondCommandFunc(getTagForAtom(prev_atom), atom_tag, create_bond);
         }
         prev_atom = atom;
     }
@@ -2858,6 +2852,29 @@ bool MolModel::removeAtomCommandFunc(const AtomTag atom_tag)
     return selection_changed;
 }
 
+// A SMILES bracket H on a saturated carbon can stand in for the implicit H
+// that a drawn carbon would have. Once a fourth single bond is added, let
+// RDKit infer that carbon's hydrogen count from its bonds again.
+static void remove_replaced_explicit_hydrogen(RDKit::Atom& atom)
+{
+    if (atom.getNumExplicitHs() != 1 ||
+        atom.getAtomicNum() != static_cast<int>(Element::C) ||
+        atom.getDegree() != 4 || atom.getFormalCharge() != 0 ||
+        atom.getNumRadicalElectrons() != 0 || atom.getIsAromatic() ||
+        atom.hasQuery()) {
+        return;
+    }
+
+    auto bonds = atom.getOwningMol().atomBonds(&atom);
+    if (std::all_of(bonds.begin(), bonds.end(), [](const auto* bond) {
+            return bond->getBondType() == RDKit::Bond::SINGLE &&
+                   !bond->getIsAromatic() && !bond->hasQuery();
+        })) {
+        atom.setNumExplicitHs(0);
+        atom.setNoImplicit(false);
+    }
+}
+
 void MolModel::addBondCommandFunc(const AtomTag start_atom_tag,
                                   const AtomTag end_atom_tag,
                                   const BondFunc create_bond)
@@ -2877,6 +2894,8 @@ void MolModel::addBondCommandFunc(const AtomTag start_atom_tag,
     unsigned int bond_index = m_mol.addBond(bond) - 1;
     bond = m_mol.getBondWithIdx(bond_index);
     setTagForBond(bond, m_next_bond_tag++);
+    remove_replaced_explicit_hydrogen(*start_atom);
+    remove_replaced_explicit_hydrogen(*end_atom);
 }
 
 bool MolModel::removeBondCommandFunc(const BondTag bond_tag,

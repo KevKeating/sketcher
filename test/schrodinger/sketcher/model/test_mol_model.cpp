@@ -750,6 +750,49 @@ BOOST_AUTO_TEST_CASE(test_addBond)
     BOOST_TEST(bond->getBondDir() == RDKit::Bond::BondDir::BEGINDASH);
 }
 
+BOOST_DATA_TEST_CASE(test_single_bond_replaces_bracket_h_on_carbon,
+                     boost::unit_test::data::make({false, true}),
+                     use_existing_atom)
+{
+    QUndoStack undo_stack;
+    TestMolModel model(&undo_stack);
+    add_text_to_mol_model(model, "O=C(O)[C@@H]1CCCN1");
+    const auto* mol = model.getMol();
+    const unsigned int center_idx = 3;
+    const auto* center = mol->getAtomWithIdx(center_idx);
+    const auto original_chiral_tag = center->getChiralTag();
+    BOOST_REQUIRE(original_chiral_tag != RDKit::Atom::CHI_UNSPECIFIED);
+    BOOST_REQUIRE_EQUAL(center->getNumExplicitHs(), 1);
+
+    const auto new_atom_idx = mol->getNumAtoms();
+    const auto new_position =
+        mol->getConformer().getAtomPos(center_idx) + RDGeom::Point3D(1.5, 0, 0);
+    if (use_existing_atom) {
+        model.addAtom(Element::C, new_position);
+        model.addBond(mol->getAtomWithIdx(new_atom_idx),
+                      mol->getAtomWithIdx(center_idx), RDKit::Bond::SINGLE);
+    } else {
+        model.addAtom(Element::C, new_position, center);
+    }
+
+    center = mol->getAtomWithIdx(center_idx);
+    BOOST_REQUIRE(mol->getBondBetweenAtoms(center_idx, new_atom_idx));
+    BOOST_TEST(center->getDegree() == 4);
+    BOOST_TEST(center->getTotalNumHs() == 0);
+    BOOST_TEST(!center->hasValenceViolation());
+
+    undo_stack.undo();
+    center = mol->getAtomWithIdx(center_idx);
+    BOOST_TEST(center->getDegree() == 3);
+    BOOST_TEST(center->getNumExplicitHs() == 1);
+    BOOST_CHECK(center->getChiralTag() == original_chiral_tag);
+
+    undo_stack.redo();
+    center = mol->getAtomWithIdx(center_idx);
+    BOOST_TEST(center->getTotalNumHs() == 0);
+    BOOST_TEST(!center->hasValenceViolation());
+}
+
 BOOST_AUTO_TEST_CASE(test_addBond_query)
 {
     QUndoStack undo_stack;
