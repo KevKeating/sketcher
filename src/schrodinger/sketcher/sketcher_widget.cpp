@@ -1114,7 +1114,7 @@ void SketcherWidget::connectSideBarSlots()
                 // The model change synchronizes the tools, including on
                 // undo/redo.
                 try {
-                    m_mol_model->toggleMoleculeRepresentation();
+                    m_mol_model->convertBetweenAtomisticAndMonomeric();
                 } catch (const std::exception& exc) {
                     m_ui->side_bar_wdg->updateWidgetsEnabled();
                     show_error_dialog("Conversion Error", exc.what(), window());

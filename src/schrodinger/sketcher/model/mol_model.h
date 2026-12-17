@@ -102,14 +102,14 @@ struct HighlightingInfo {
     QColor color;
 };
 
-struct RepresentationCache;
+struct ConversionCache;
 
 /**
  * A copy of a MolModel state
  */
 struct MolModelSnapshot {
     RDKit::RWMol m_mol;
-    std::shared_ptr<const RepresentationCache> m_representation_cache;
+    std::shared_ptr<const ConversionCache> m_conversion_cache;
     std::vector<NonMolecularObject> m_pluses;
     std::optional<NonMolecularObject> m_arrow;
     std::unordered_set<AtomTag> m_selected_atom_tags;
@@ -126,7 +126,7 @@ struct MolModelSnapshot {
         const std::unordered_set<SGroupTag>& selected_s_group_tags,
         const std::unordered_set<NonMolecularTag>& selected_non_molecular_tags,
         const std::vector<HighlightingInfo>& m_highlighting_info,
-        std::shared_ptr<const RepresentationCache> representation_cache);
+        std::shared_ptr<const ConversionCache> conversion_cache);
 
     /**
      * @return Whether the selection in the other snapshot is identical to the
@@ -225,7 +225,7 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
     bool hasReactionObjects() const;
 
     /// Undoably convert between atomistic and monomeric forms.
-    void toggleMoleculeRepresentation();
+    void convertBetweenAtomisticAndMonomeric();
 
     /**
      * @return whether anything (atoms, bonds, or non-molecular objects) is
@@ -1065,7 +1065,7 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
 
   protected:
     RDKit::RWMol m_mol = RDKit::RWMol();
-    std::shared_ptr<const RepresentationCache> m_representation_cache;
+    std::shared_ptr<const ConversionCache> m_conversion_cache;
     std::vector<NonMolecularObject> m_pluses;
     std::optional<NonMolecularObject> m_arrow;
     std::unordered_map<NonMolecularTag, NonMolecularObject*>
@@ -1335,7 +1335,8 @@ class SKETCHER_API MolModel : public AbstractUndoableModel
      * automatically after do_func is executed.  If this value includes
      * WhatChanged::NON_MOL_OBJS, then updateNonMolecularMetadata() will be
      * called automatically.
-     * @param cache_conversion Remember both sides of a representation switch.
+     * @param cache_conversion Remember both sides of an atomistic/monomeric
+     * conversion.
      */
     void doCommandUsingSnapshots(const std::function<void()> do_func,
                                  const QString& description,

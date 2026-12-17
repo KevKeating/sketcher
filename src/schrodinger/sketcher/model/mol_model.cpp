@@ -180,7 +180,7 @@ void strip_notes_and_mol_model_tags(RDKit::ROMol& mol)
 
 // Shared by all undo snapshots between switches. Keep the original model
 // molecule (including bookmarks) so a cache hit needs no import or layout.
-struct RepresentationCache {
+struct ConversionCache {
     RDKit::RWMol previous;
     RDKit::RWMol converted;
 };
@@ -193,9 +193,9 @@ MolModelSnapshot::MolModelSnapshot(
     const std::unordered_set<SGroupTag>& selected_s_group_tags,
     const std::unordered_set<NonMolecularTag>& selected_non_molecular_tags,
     const std::vector<HighlightingInfo>& highlighting_info,
-    std::shared_ptr<const RepresentationCache> representation_cache) :
+    std::shared_ptr<const ConversionCache> conversion_cache) :
     m_mol(mol),
-    m_representation_cache(std::move(representation_cache)),
+    m_conversion_cache(std::move(conversion_cache)),
     m_pluses(pluses),
     m_arrow(arrow),
     m_selected_atom_tags(selected_atom_tags),
@@ -552,10 +552,10 @@ void MolModel::doCommandUsingSnapshots(const std::function<void()> do_func,
         update_molecule_on_change(m_mol);
         if (cache_conversion) {
             // Compare against the final molecule, including perceived stereo.
-            m_representation_cache = std::make_shared<RepresentationCache>(
-                undo_snapshot.m_mol, m_mol);
+            m_conversion_cache =
+                std::make_shared<ConversionCache>(undo_snapshot.m_mol, m_mol);
         } else if (!hasMolecularObjects()) {
-            m_representation_cache.reset();
+            m_conversion_cache.reset();
         }
     }
     // We don't need to call updateNonMolecularMetadata here since
@@ -598,7 +598,7 @@ MolModelSnapshot MolModel::takeSnapshot() const
     return MolModelSnapshot(m_mol, m_pluses, m_arrow, m_selected_atom_tags,
                             m_selected_bond_tags, m_selected_s_group_tags,
                             m_selected_non_molecular_tags, m_highlighting_info,
-                            m_representation_cache);
+                            m_conversion_cache);
 }
 
 void MolModel::restoreSnapshot(const MolModelSnapshot& snapshot,
@@ -609,7 +609,7 @@ void MolModel::restoreSnapshot(const MolModelSnapshot& snapshot,
     Q_ASSERT(m_allow_edits);
     if (what_changed & WhatChanged::MOLECULE) {
         m_mol = snapshot.m_mol;
-        m_representation_cache = snapshot.m_representation_cache;
+        m_conversion_cache = snapshot.m_conversion_cache;
         // we don't need to call update_molecule_on_change since all metadata
         // was updated before we took the snapshot
     }
@@ -1807,7 +1807,7 @@ static std::string structure_key(RDKit::ROMol mol)
     return key;
 }
 
-void MolModel::toggleMoleculeRepresentation()
+void MolModel::convertBetweenAtomisticAndMonomeric()
 {
     if (!hasMolecularObjects() || hasReactionObjects()) {
         return;
@@ -1816,9 +1816,8 @@ void MolModel::toggleMoleculeRepresentation()
     // Finish conversion and layout before touching the workspace or undo stack.
     const bool to_atomistic = isMonomeric();
     boost::shared_ptr<RDKit::RWMol> converted;
-    if (!m_representation_cache ||
-        structure_key(m_mol) !=
-            structure_key(m_representation_cache->converted)) {
+    if (!m_conversion_cache ||
+        structure_key(m_mol) != structure_key(m_conversion_cache->converted)) {
         auto input = getMolForExport();
         // After editing an expanded molecule, its original residue information
         // may be stale or missing on newly drawn atoms. Recognize it afresh.
@@ -1826,7 +1825,7 @@ void MolModel::toggleMoleculeRepresentation()
             to_atomistic
                 ? rdkit_extensions::toAtomistic(*input)
                 : rdkit_extensions::toMonomeric(
-                      *input, /* try_residue_info = */ !m_representation_cache);
+                      *input, /* try_residue_info = */ !m_conversion_cache);
         if (!converted || !converted->getNumAtoms()) {
             throw std::runtime_error("Conversion produced an empty molecule.");
         }
@@ -1841,7 +1840,7 @@ void MolModel::toggleMoleculeRepresentation()
             if (converted) {
                 addMolCommandFunc(*converted);
             } else {
-                m_mol = m_representation_cache->previous;
+                m_mol = m_conversion_cache->previous;
             }
         },
         to_atomistic ? tr("Convert to Atomistic") : tr("Convert to Monomeric"),

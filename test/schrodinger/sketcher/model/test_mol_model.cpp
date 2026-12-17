@@ -1227,11 +1227,11 @@ static std::string get_peptide_helm(const std::string& sequence,
     return helm + "$$$V2.0";
 }
 
-BOOST_AUTO_TEST_CASE(test_toggle_molecule_representation)
+BOOST_AUTO_TEST_CASE(test_convert_between_atomistic_and_monomeric)
 {
     QUndoStack history;
     MolModel model(&history);
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     BOOST_TEST(history.count() == 0);
 
     // Start from SMILES so recognition cannot rely on existing residue info.
@@ -1240,14 +1240,14 @@ BOOST_AUTO_TEST_CASE(test_toggle_molecule_representation)
     model.addMol(*rdkit_extensions::to_rdkit(smiles, Format::SMILES));
     model.addNonMolecularObject(NonMolecularType::RXN_PLUS, {5.0, 0.0, 0.0});
     const auto before = history.index();
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     BOOST_TEST(history.index() == before);
     BOOST_TEST(model.hasReactionObjects());
     history.undo();
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     BOOST_TEST(model.isMonomeric());
     BOOST_TEST(get_mol_text(&model, Format::HELM) == helm);
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     BOOST_TEST(!model.isMonomeric());
     BOOST_TEST(get_mol_text(&model, Format::SMILES) == smiles);
 }
@@ -1265,7 +1265,7 @@ static void check_layout(const MolModel& model,
     }
 }
 
-BOOST_AUTO_TEST_CASE(test_independent_representation_layouts)
+BOOST_AUTO_TEST_CASE(test_independent_atomistic_and_monomeric_layouts)
 {
     QUndoStack history;
     MolModel model(&history);
@@ -1274,22 +1274,22 @@ BOOST_AUTO_TEST_CASE(test_independent_representation_layouts)
     model.translateByVector({17.0, 3.0, 0.0},
                             {model.getMol()->getAtomWithIdx(1)});
     const auto monomers = model.getMol()->getConformer().getPositions();
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     model.translateByVector({-12.0, 1.5, 0.0});
     const auto atoms = model.getMol()->getConformer().getPositions();
     for (int i = 0; i < 2; ++i) {
-        model.toggleMoleculeRepresentation();
+        model.convertBetweenAtomisticAndMonomeric();
         BOOST_TEST(get_mol_text(&model, Format::HELM) == helm);
         check_layout(model, monomers);
-        model.toggleMoleculeRepresentation();
+        model.convertBetweenAtomisticAndMonomeric();
         check_layout(model, atoms);
     }
     model.regenerateCoordinates();
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     check_layout(model, monomers);
 }
 
-BOOST_AUTO_TEST_CASE(test_representation_cache_history)
+BOOST_AUTO_TEST_CASE(test_conversion_cache_history)
 {
     QUndoStack history;
     MolModel model(&history);
@@ -1297,44 +1297,44 @@ BOOST_AUTO_TEST_CASE(test_representation_cache_history)
     import_mol_text(&model, smiles);
     model.translateByVector({42.0, -9.0, 0.0});
     const auto atoms = model.getMol()->getConformer().getPositions();
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     model.translateByVector({1.0, 2.0, 0.0});
     const auto monomers = model.getMol()->getConformer().getPositions();
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     check_layout(model, atoms);
     history.undo();
     history.redo();
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     check_layout(model, monomers);
 
     model.mutateMonomers({model.getMol()->getAtomWithIdx(0)}, "C",
                          MonomerType::PEPTIDE);
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     BOOST_TEST(get_mol_text(&model, Format::SMILES) ==
                get_atomistic_smiles(get_peptide_helm("CG")));
     history.undo();
     history.undo();
     model.clear();
     history.undo();
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     check_layout(model, atoms);
 
     // Reimporting the same molecule after clearing must start a new pair.
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     model.clear();
     import_mol_text(&model, get_peptide_helm("AG"));
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     BOOST_TEST(model.getMol()->getConformer().getAtomPos(0).x != atoms[0].x);
 }
 
-BOOST_AUTO_TEST_CASE(test_representation_cache_stereo_change)
+BOOST_AUTO_TEST_CASE(test_conversion_cache_stereo_change)
 {
     QUndoStack history;
     MolModel model(&history);
     import_mol_text(&model, get_peptide_helm("AG"));
     model.translateByVector({21.0, 0.0, 0.0});
     const auto original_x = model.getMol()->getConformer().getAtomPos(0).x;
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     const auto before = get_mol_text(&model, Format::SMILES);
     // Mirror the coordinates without reversing wedges, changing chirality.
     const auto* mol = model.getMol();
@@ -1344,27 +1344,27 @@ BOOST_AUTO_TEST_CASE(test_representation_cache_stereo_change)
     }
     const auto mirrored = get_mol_text(&model, Format::SMILES);
     BOOST_REQUIRE(mirrored != before);
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     BOOST_TEST(model.getMol()->getConformer().getAtomPos(0).x != original_x);
     BOOST_TEST(get_mol_text(&model, Format::SMILES) == mirrored);
 }
 
-BOOST_AUTO_TEST_CASE(test_representation_cache_atom_edits)
+BOOST_AUTO_TEST_CASE(test_conversion_cache_atom_edits)
 {
     QUndoStack history;
     MolModel model(&history);
     import_mol_text(&model, get_peptide_helm("AG"));
     model.translateByVector({15.0, 8.0, 0.0});
     const auto monomers = model.getMol()->getConformer().getPositions();
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     const auto index = model.getMol()->getNumAtoms();
     model.addAtom(Element::C, {20.0, 0.0, 0.0});
     model.remove({model.getMol()->getAtomWithIdx(index)}, {}, {}, {}, {});
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     check_layout(model, monomers);
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     model.addAtom(Element::C, {20.0, 0.0, 0.0});
-    model.toggleMoleculeRepresentation();
+    model.convertBetweenAtomisticAndMonomeric();
     BOOST_TEST(model.getMol()->getNumAtoms() == 3);
 }
 
