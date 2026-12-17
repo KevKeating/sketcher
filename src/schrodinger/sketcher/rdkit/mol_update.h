@@ -8,6 +8,7 @@
 
 namespace RDKit
 {
+class Atom;
 class ROMol;
 class RWMol;
 } // namespace RDKit
@@ -31,6 +32,19 @@ SKETCHER_API void prepare_mol(RDKit::ROMol& mol);
  * @pre The molecule's property cache is up to date.
  */
 void make_redundant_h_counts_implicit(RDKit::ROMol& mol);
+
+/**
+ * Remove fixed Hs from an atom, one at a time, until it no longer has a
+ * valence violation. Use this after an edit, such as adding a bond, leaves an
+ * atom with too many fixed Hs, as in a pyrrole [nH] with a new substituent.
+ * If removing all of the fixed Hs doesn't resolve the violation, the atom is
+ * left unchanged. If it does, RDKit is allowed to infer the remaining H count
+ * as long as it would infer the same count. Query atoms are left unchanged.
+ *
+ * @param[in,out] atom The atom to update. Its property cache must be up to
+ * date.
+ */
+SKETCHER_API void release_h_count_causing_valence_violation(RDKit::Atom& atom);
 
 /**
  * Clear STEREOANY left behind when a selection excludes a wavy neighbor.
